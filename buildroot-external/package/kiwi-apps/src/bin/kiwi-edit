@@ -1,0 +1,198 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Kiwi Text Editor - a simple GTK3 plain text editor."""
+import os
+import sys
+
+sys.path.insert(0, "/usr/lib/kiwi")
+from kiwi_common import Gdk, GLib, Gtk, _, error_dialog, icon_button, run_app  # noqa: E402
+
+
+class Editor(Gtk.ApplicationWindow):
+    def __init__(self, app, files):
+        super().__init__(application=app, title=_("Text Editor"))
+        self.set_default_size(800, 560)
+        self.set_icon_name("kiwi-edit")
+        self.path = None
+
+        self.hb = Gtk.HeaderBar(show_close_button=True, title=_("Untitled"))
+        self.set_titlebar(self.hb)
+        self.hb.pack_start(icon_button("document-new-symbolic", _("New") + " (Ctrl+N)", self.new_window))
+        self.hb.pack_start(icon_button("document-open-symbolic", _("Open") + " (Ctrl+O)", self.open_dialog))
+        save = icon_button("document-save-symbolic", _("Save") + " (Ctrl+S)", self.save)
+        self.hb.pack_end(icon_button("document-save-as-symbolic", _("Save As…") + " (Ctrl+Shift+S)",
+                                     self.save_as))
+        self.hb.pack_end(save)
+        self.hb.pack_end(icon_button("edit-find-symbolic", _("Find") + " (Ctrl+F)", self.toggle_search))
+
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.add(box)
+
+        self.search_bar = Gtk.SearchBar()
+        self.search_entry = Gtk.SearchEntry(width_chars=40)
+        self.search_entry.connect("activate", lambda *_a: self.find_next())
+        self.search_entry.connect("search-changed", lambda *_a: self.find_next(restart=True))
+        self.search_bar.add(self.search_entry)
+        self.search_bar.connect_entry(self.search_entry)
+        box.pack_start(self.search_bar, False, False, 0)
+
+        self.buffer = Gtk.TextBuffer()
+        self.buffer.connect("modified-changed", lambda *_a: self.update_title())
+        self.buffer.connect("notify::cursor-position", lambda *_a: self.update_status())
+        self.view = Gtk.TextView(buffer=self.buffer, monospace=True, left_margin=8,
+                                 right_margin=8, top_margin=6, bottom_margin=6,
+                                 wrap_mode=Gtk.WrapMode.WORD_CHAR)
+        sw = Gtk.ScrolledWindow()
+        sw.add(self.view)
+        box.pack_start(sw, True, True, 0)
+
+        bar = Gtk.Box(spacing=12, border_width=3)
+        self.status = Gtk.Label(xalign=0)
+        self.status.get_style_context().add_class("dim-label")
+        bar.pack_start(self.status, True, True, 6)
+        wrap = Gtk.CheckButton(label=_("Word wrap"), active=True)
+        wrap.connect("toggled", lambda b: self.view.set_wrap_mode(
+            Gtk.WrapMode.WORD_CHAR if b.get_active() else Gtk.WrapMode.NONE))
+        bar.pack_end(wrap, False, False, 6)
+        box.pack_start(bar, False, False, 0)
+
+        self.connect("key-press-event", self.on_key)
+        self.connect("delete-event", self.on_delete)
+        if files:
+            self.load(files[0])
+        self.update_status()
+
+    def new_window(self):
+        win = Editor(self.get_application(), [])
+        win.show_all()
+
+    def load(self, path):
+        try:
+            with open(path, "rb") as f:
+                data = f.read()
+        except FileNotFoundError:
+            data = b""          # new file
+        except OSError as e:
+            error_dialog(self, _("Error"), str(e))
+            return
+        self.buffer.set_text(data.decode("utf-8", errors="replace"))
+        self.buffer.place_cursor(self.buffer.get_start_iter())
+        self.buffer.set_modified(False)
+        self.path = os.path.abspath(path)
+        self.update_title()
+
+    def file_dialog(self, action):
+        title = _("Open") if action == Gtk.FileChooserAction.OPEN else _("Save As…")
+        dlg = Gtk.FileChooserDialog(title=title, transient_for=self, action=action)
+        dlg.add_buttons(_("Cancel"), Gtk.ResponseType.CANCEL,
+                        _("Open") if action == Gtk.FileChooserAction.OPEN else _("Save"),
+                        Gtk.ResponseType.ACCEPT)
+        dlg.set_do_overwrite_confirmation(True)
+        if self.path:
+            dlg.set_current_folder(os.path.dirname(self.path))
+        else:
+            dlg.set_current_folder(GLib.get_home_dir())
+        path = dlg.get_filename() if dlg.run() == Gtk.ResponseType.ACCEPT else None
+        dlg.destroy()
+        return path
+
+    def open_dialog(self):
+        path = self.file_dialog(Gtk.FileChooserAction.OPEN)
+        if not path:
+            return
+        if self.buffer.get_modified() or self.path:
+            win = Editor(self.get_application(), [path])
+            win.show_all()
+        else:
+            self.load(path)
+
+    def save(self):
+        if not self.path:
+            return self.save_as()
+        text = self.buffer.get_text(self.buffer.get_start_iter(), self.buffer.get_end_iter(), True)
+        try:
+            with open(self.path, "w", encoding="utf-8") as f:
+                f.write(text)
+        except OSError as e:
+            error_dialog(self, _("Error"), str(e))
+            return False
+        self.buffer.set_modified(False)
+        return True
+
+    def save_as(self):
+        path = self.file_dialog(Gtk.FileChooserAction.SAVE)
+        if not path:
+            return False
+        self.path = path
+        return self.save()
+
+    def update_title(self):
+        name = os.path.basename(self.path) if self.path else _("Untitled")
+        mod = "• " if self.buffer.get_modified() else ""
+        self.hb.set_title(mod + name)
+        self.hb.set_subtitle(os.path.dirname(self.path) if self.path else "")
+        self.set_title(f"{mod}{name} - {_('Text Editor')}")
+
+    def update_status(self):
+        it = self.buffer.get_iter_at_mark(self.buffer.get_insert())
+        self.status.set_text(f"{_('Line')} {it.get_line() + 1}, {_('Column')} {it.get_line_offset() + 1}")
+
+    def toggle_search(self):
+        self.search_bar.set_search_mode(not self.search_bar.get_search_mode())
+
+    def find_next(self, restart=False):
+        text = self.search_entry.get_text()
+        if not text:
+            return
+        if restart:
+            start = self.buffer.get_start_iter()
+        else:
+            start = self.buffer.get_iter_at_mark(self.buffer.get_insert())
+            start.forward_char()
+        flags = Gtk.TextSearchFlags.CASE_INSENSITIVE
+        found = start.forward_search(text, flags, None) or \
+            self.buffer.get_start_iter().forward_search(text, flags, None)
+        if found:
+            self.buffer.select_range(found[0], found[1])
+            self.view.scroll_to_iter(found[0], 0.2, False, 0, 0)
+
+    def on_key(self, _w, event):
+        if not event.state & Gdk.ModifierType.CONTROL_MASK:
+            if Gdk.keyval_name(event.keyval) == "Escape" and self.search_bar.get_search_mode():
+                self.search_bar.set_search_mode(False)
+                return True
+            return False
+        key = Gdk.keyval_name(event.keyval).lower()
+        shift = event.state & Gdk.ModifierType.SHIFT_MASK
+        if key == "s":
+            self.save_as() if shift else self.save()
+        elif key == "o":
+            self.open_dialog()
+        elif key == "n":
+            self.new_window()
+        elif key == "f":
+            self.toggle_search()
+        elif key == "w" or key == "q":
+            self.close()
+        else:
+            return False
+        return True
+
+    def on_delete(self, *_a):
+        if not self.buffer.get_modified():
+            return False
+        dlg = Gtk.MessageDialog(transient_for=self, modal=True,
+                                message_type=Gtk.MessageType.QUESTION,
+                                text=_("Save changes before closing?"))
+        dlg.add_buttons(_("Close without saving"), Gtk.ResponseType.CLOSE,
+                        _("Cancel"), Gtk.ResponseType.CANCEL,
+                        _("Save"), Gtk.ResponseType.ACCEPT)
+        resp = dlg.run()
+        dlg.destroy()
+        if resp == Gtk.ResponseType.ACCEPT:
+            return not self.save()
+        return resp != Gtk.ResponseType.CLOSE
+
+
+if __name__ == "__main__":
+    sys.exit(run_app(Editor, "org.kiwios.TextEditor"))

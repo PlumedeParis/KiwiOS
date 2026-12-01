@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Calculator
+Name[fr]=Calculatrice
+Comment=Perform calculations
+Comment[fr]=Effectuer des calculs
+Exec=kiwi-calc
+Icon=kiwi-calc
+Categories=Utility;Calculator;
+StartupNotify=false
+

@@ -1,0 +1,166 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Kiwi Image Viewer - view images, browse the folder, zoom and rotate."""
+import os
+import sys
+
+sys.path.insert(0, "/usr/lib/kiwi")
+from kiwi_common import Gdk, GdkPixbuf, GLib, Gtk, _, error_dialog, icon_button, run_app  # noqa: E402
+
+EXTS = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".svg", ".webp", ".tif", ".tiff", ".ico", ".xpm")
+
+
+class Viewer(Gtk.ApplicationWindow):
+    def __init__(self, app, files):
+        super().__init__(application=app, title=_("Image Viewer"))
+        self.set_default_size(900, 640)
+        self.set_icon_name("kiwi-view")
+        self.pixbuf = None
+        self.zoom = None          # None = fit to window
+        self.rotation = 0
+        self.images, self.index = [], -1
+
+        self.hb = Gtk.HeaderBar(show_close_button=True, title=_("Image Viewer"))
+        self.set_titlebar(self.hb)
+        self.hb.pack_start(icon_button("document-open-symbolic", _("Open"), self.open_dialog))
+        nav = Gtk.Box()
+        nav.get_style_context().add_class("linked")
+        nav.add(icon_button("go-previous-symbolic", _("Previous") + " (←)", self.step, -1))
+        nav.add(icon_button("go-next-symbolic", _("Next") + " (→)", self.step, 1))
+        self.hb.pack_start(nav)
+        self.hb.pack_end(icon_button("object-rotate-right-symbolic", _("Rotate") + " (R)", self.rotate))
+        zoom = Gtk.Box()
+        zoom.get_style_context().add_class("linked")
+        zoom.add(icon_button("zoom-out-symbolic", _("Zoom Out") + " (-)", self.set_zoom, 1 / 1.25))
+        zoom.add(icon_button("zoom-fit-best-symbolic", _("Best Fit") + " (F)", self.fit))
+        zoom.add(icon_button("zoom-in-symbolic", _("Zoom In") + " (+)", self.set_zoom, 1.25))
+        self.hb.pack_end(zoom)
+
+        self.image = Gtk.Image()
+        self.placeholder = Gtk.Label(label=_("Open an image to start"))
+        self.placeholder.get_style_context().add_class("dim-label")
+        self.scroller = Gtk.ScrolledWindow()
+        self.scroller.add(self.image)
+        self.stack = Gtk.Stack()
+        self.stack.add_named(self.placeholder, "empty")
+        self.stack.add_named(self.scroller, "image")
+        self.add(self.stack)
+        self.connect("key-press-event", self.on_key)
+        self._last_size = None
+        self.scroller.connect("size-allocate", self.on_resize)
+        self.files = files
+
+    def on_resize(self, _w, alloc):
+        size = (alloc.width, alloc.height)
+        if size != self._last_size:
+            self._last_size = size
+            if self.zoom is None:
+                GLib.idle_add(self.render)
+
+    def after_show(self):
+        if self.files:
+            self.load(self.files[0], scan=True)
+
+    def open_dialog(self):
+        dlg = Gtk.FileChooserDialog(title=_("Open"), transient_for=self,
+                                    action=Gtk.FileChooserAction.OPEN)
+        dlg.add_buttons(_("Cancel"), Gtk.ResponseType.CANCEL, _("Open"), Gtk.ResponseType.ACCEPT)
+        flt = Gtk.FileFilter()
+        flt.set_name(_("Images"))
+        flt.add_pixbuf_formats()
+        dlg.add_filter(flt)
+        dlg.set_current_folder(os.path.dirname(self.images[self.index]) if self.images
+                               else GLib.get_home_dir())
+        path = dlg.get_filename() if dlg.run() == Gtk.ResponseType.ACCEPT else None
+        dlg.destroy()
+        if path:
+            self.load(path, scan=True)
+
+    def load(self, path, scan=False):
+        try:
+            self.pixbuf = GdkPixbuf.Pixbuf.new_from_file(path)
+        except GLib.Error as e:
+            error_dialog(self, _("Error"), e.message)
+            return
+        if scan:
+            folder = os.path.dirname(os.path.abspath(path))
+            self.images = sorted(os.path.join(folder, f) for f in os.listdir(folder)
+                                 if f.lower().endswith(EXTS))
+            ap = os.path.abspath(path)
+            self.index = self.images.index(ap) if ap in self.images else 0
+        self.zoom, self.rotation = None, 0
+        self.stack.set_visible_child_name("image")
+        self.hb.set_title(os.path.basename(path))
+        self.hb.set_subtitle(f"{self.pixbuf.get_width()} × {self.pixbuf.get_height()}"
+                             + (f"   ({self.index + 1}/{len(self.images)})" if self.images else ""))
+        self.render()
+
+    def current(self):
+        pb = self.pixbuf
+        if pb and self.rotation:
+            pb = pb.rotate_simple({90: GdkPixbuf.PixbufRotation.CLOCKWISE,
+                                   180: GdkPixbuf.PixbufRotation.UPSIDEDOWN,
+                                   270: GdkPixbuf.PixbufRotation.COUNTERCLOCKWISE}[self.rotation])
+        return pb
+
+    def render(self):
+        pb = self.current()
+        if not pb:
+            return False
+        w, h = pb.get_width(), pb.get_height()
+        if self.zoom is None:
+            alloc = self.scroller.get_allocation()
+            scale = min(1.0, (alloc.width - 4) / w, (alloc.height - 4) / h) if w and h else 1
+        else:
+            scale = self.zoom
+        scale = max(scale, 0.02)
+        if abs(scale - 1.0) > 0.001:
+            pb = pb.scale_simple(max(1, int(w * scale)), max(1, int(h * scale)),
+                                 GdkPixbuf.InterpType.BILINEAR)
+        self.image.set_from_pixbuf(pb)
+        return False
+
+    def set_zoom(self, factor):
+        if not self.pixbuf:
+            return
+        if self.zoom is None:
+            alloc = self.scroller.get_allocation()
+            pb = self.current()
+            self.zoom = min(1.0, alloc.width / pb.get_width(), alloc.height / pb.get_height())
+        self.zoom = min(16.0, self.zoom * factor)
+        self.render()
+
+    def fit(self):
+        self.zoom = None
+        self.render()
+
+    def rotate(self):
+        self.rotation = (self.rotation + 90) % 360
+        self.render()
+
+    def step(self, delta):
+        if self.images:
+            self.index = (self.index + delta) % len(self.images)
+            self.load(self.images[self.index])
+
+    def on_key(self, _w, event):
+        key = Gdk.keyval_name(event.keyval)
+        actions = {"Right": (self.step, 1), "space": (self.step, 1), "Left": (self.step, -1),
+                   "BackSpace": (self.step, -1), "plus": (self.set_zoom, 1.25),
+                   "KP_Add": (self.set_zoom, 1.25), "equal": (self.set_zoom, 1.25),
+                   "minus": (self.set_zoom, 0.8), "KP_Subtract": (self.set_zoom, 0.8),
+                   "f": (self.fit,), "r": (self.rotate,), "1": (self.set_zoom_one,),
+                   "o": (self.open_dialog,)}
+        if key in actions:
+            fn, *args = actions[key]
+            fn(*args)
+            return True
+        return False
+
+    def set_zoom_one(self):
+        self.zoom = 1.0
+        self.render()
+
+
+if __name__ == "__main__":
+    sys.exit(run_app(Viewer, "org.kiwios.ImageViewer"))

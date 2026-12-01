@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Files
+Name[fr]=Fichiers
+Comment=Browse and manage your files
+Comment[fr]=Parcourir et gérer vos fichiers
+Exec=kiwi-files %U
+Icon=kiwi-files
+Categories=System;FileManager;Utility;
+StartupNotify=false
+MimeType=inode/directory;

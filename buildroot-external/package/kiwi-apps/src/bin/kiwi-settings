@@ -1,0 +1,262 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Kiwi OS Settings: keyboard layout, language, display, about."""
+import os
+import re
+import subprocess
+import sys
+
+sys.path.insert(0, "/usr/lib/kiwi")
+from kiwi_common import CONFIG_DIR, GLib, Gtk, _, run_app  # noqa: E402
+
+LABWC_ENV = os.path.join(GLib.get_user_config_dir(), "labwc", "environment")
+LOCALE_CONF = os.path.join(CONFIG_DIR, "locale.conf")
+
+# (xkb layout, xkb variant, label)
+LAYOUTS = [
+    ("us", "", "English (US)"),
+    ("us", "intl", "English (US, international, dead keys)"),
+    ("gb", "", "English (UK)"),
+    ("fr", "", "Français (AZERTY)"),
+    ("fr", "oss", "Français (AZERTY, alternative)"),
+    ("fr", "bepo", "Français (BÉPO)"),
+    ("be", "", "Belgique / België (AZERTY)"),
+    ("ch", "fr", "Suisse (français)"),
+    ("ch", "", "Schweiz (Deutsch)"),
+    ("ca", "fr", "Canada (français)"),
+    ("de", "", "Deutsch (QWERTZ)"),
+    ("es", "", "Español"),
+    ("it", "", "Italiano"),
+    ("pt", "", "Português"),
+    ("br", "", "Português (Brasil)"),
+    ("nl", "", "Nederlands"),
+    ("se", "", "Svenska"),
+    ("no", "", "Norsk"),
+    ("dk", "", "Dansk"),
+    ("fi", "", "Suomi"),
+    ("pl", "", "Polski"),
+    ("cz", "", "Čeština"),
+    ("tr", "", "Türkçe"),
+    ("ru", "", "Русский"),
+    ("jp", "", "日本語"),
+]
+
+START_PAGE = None
+
+LANGUAGES = [("en_US.UTF-8", "English"), ("fr_FR.UTF-8", "Français")]
+
+
+def read_env(path):
+    values = {}
+    try:
+        with open(path) as f:
+            for line in f:
+                line = line.strip()
+                if "=" in line and not line.startswith("#"):
+                    k, v = line.split("=", 1)
+                    values[k.strip()] = v.strip()
+    except OSError:
+        pass
+    return values
+
+
+def write_env(path, values):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w") as f:
+        for k, v in values.items():
+            if v:
+                f.write(f"{k}={v}\n")
+
+
+class Settings(Gtk.ApplicationWindow):
+    def __init__(self, app, _files):
+        super().__init__(application=app, title=_("Settings"))
+        self.set_default_size(720, 480)
+        self.set_icon_name("kiwi-settings")
+        hb = Gtk.HeaderBar(title=_("Settings"), show_close_button=True)
+        self.set_titlebar(hb)
+
+        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.NONE)
+        sidebar = Gtk.StackSidebar(stack=self.stack)
+        sidebar.set_size_request(170, -1)
+        box = Gtk.Box()
+        box.pack_start(sidebar, False, False, 0)
+        box.pack_start(Gtk.Separator(orientation=Gtk.Orientation.VERTICAL), False, False, 0)
+        box.pack_start(self.stack, True, True, 0)
+        self.add(box)
+
+        self.stack.add_titled(self.page_keyboard(), "keyboard", _("Keyboard"))
+        self.stack.add_titled(self.page_language(), "language", _("Language"))
+        self.stack.add_titled(self.page_display(), "display", _("Display"))
+        self.stack.add_titled(self.page_about(), "about", _("About"))
+
+    def after_show(self):
+        if START_PAGE:
+            self.stack.set_visible_child_name(START_PAGE)
+
+    @staticmethod
+    def page_box(title):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, border_width=20)
+        lbl = Gtk.Label(xalign=0)
+        lbl.set_markup(f"<span size='large' weight='bold'>{GLib.markup_escape_text(title)}</span>")
+        box.add(lbl)
+        return box
+
+    # ---------------------------------------------------------------- keyboard
+    def page_keyboard(self):
+        box = self.page_box(_("Keyboard layout"))
+        env = read_env(LABWC_ENV)
+        cur = (env.get("XKB_DEFAULT_LAYOUT", "us"), env.get("XKB_DEFAULT_VARIANT", ""))
+
+        self.kbd_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
+        selected = None
+        for layout, variant, label in LAYOUTS:
+            row = Gtk.ListBoxRow()
+            row.layout = (layout, variant)
+            hb = Gtk.Box(spacing=10, border_width=6)
+            hb.pack_start(Gtk.Label(label=label, xalign=0), True, True, 0)
+            code = layout + (f" ({variant})" if variant else "")
+            c = Gtk.Label(label=code)
+            c.get_style_context().add_class("dim-label")
+            hb.pack_end(c, False, False, 0)
+            row.add(hb)
+            self.kbd_list.add(row)
+            if (layout, variant) == cur:
+                selected = row
+        if selected:
+            self.kbd_list.select_row(selected)
+        self.kbd_list.connect("row-activated", lambda *_a: self.apply_layout())
+        sw = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        sw.add(self.kbd_list)
+        box.pack_start(sw, True, True, 0)
+
+        test = Gtk.Entry(placeholder_text=_("Type here to test the layout"))
+        box.add(test)
+        bottom = Gtk.Box(spacing=8)
+        self.kbd_status = Gtk.Label(label=_("The new layout is active immediately."), xalign=0)
+        self.kbd_status.get_style_context().add_class("dim-label")
+        bottom.pack_start(self.kbd_status, True, True, 0)
+        apply_btn = Gtk.Button(label=_("Apply"))
+        apply_btn.get_style_context().add_class("suggested-action")
+        apply_btn.connect("clicked", lambda *_a: self.apply_layout())
+        bottom.pack_end(apply_btn, False, False, 0)
+        box.add(bottom)
+        return box
+
+    def apply_layout(self):
+        row = self.kbd_list.get_selected_row()
+        if not row:
+            return
+        layout, variant = row.layout
+        env = read_env(LABWC_ENV)
+        env["XKB_DEFAULT_LAYOUT"] = layout
+        env["XKB_DEFAULT_VARIANT"] = variant
+        if not variant:
+            env.pop("XKB_DEFAULT_VARIANT", None)
+        write_env(LABWC_ENV, env)
+        # labwc re-reads the environment file (keyboard settings) on reconfigure
+        subprocess.call(["labwc", "--reconfigure"], stderr=subprocess.DEVNULL)
+        self.kbd_status.set_text(f"{_('Layout applied')}: {layout}"
+                                 + (f" ({variant})" if variant else ""))
+
+    # ---------------------------------------------------------------- language
+    def page_language(self):
+        box = self.page_box(_("Interface language"))
+        current = os.environ.get("LANG", "en_US.UTF-8")
+        group = None
+        for code, name in LANGUAGES:
+            rb = Gtk.RadioButton.new_with_label_from_widget(group, name)
+            group = group or rb
+            rb.set_active(current.split(".")[0] == code.split(".")[0])
+            rb.connect("toggled", self.on_language, code)
+            box.add(rb)
+        self.lang_info = Gtk.Label(label=_("Log out to apply the new language."), xalign=0)
+        self.lang_info.get_style_context().add_class("dim-label")
+        box.add(self.lang_info)
+        logout = Gtk.Button(label=_("Log Out Now"), halign=Gtk.Align.START)
+        logout.connect("clicked", lambda *_a: subprocess.call(["labwc", "--exit"]))
+        box.add(logout)
+        return box
+
+    def on_language(self, button, code):
+        if not button.get_active():
+            return
+        os.makedirs(CONFIG_DIR, exist_ok=True)
+        with open(LOCALE_CONF, "w") as f:
+            f.write(f"LANG={code}\n")
+
+    # ---------------------------------------------------------------- display
+    def page_display(self):
+        box = self.page_box(_("Display"))
+        info = Gtk.Label(label=_("In VirtualBox, simply resize the VM window."), xalign=0)
+        info.get_style_context().add_class("dim-label")
+        box.add(info)
+        self.outputs = self.read_outputs()
+        grid = Gtk.Grid(column_spacing=12, row_spacing=8)
+        for i, (name, modes, current) in enumerate(self.outputs):
+            grid.attach(Gtk.Label(label=f"{_('Output')}: {name}", xalign=0), 0, i, 1, 1)
+            combo = Gtk.ComboBoxText()
+            for m in modes:
+                combo.append(m, m)
+            if current:
+                combo.set_active_id(current)
+            combo.connect("changed", self.on_mode, name)
+            grid.attach(combo, 1, i, 1, 1)
+        box.add(grid)
+        return box
+
+    @staticmethod
+    def read_outputs():
+        try:
+            out = subprocess.run(["wlr-randr"], capture_output=True, text=True, timeout=5).stdout
+        except (OSError, subprocess.SubprocessError):
+            return []
+        outputs, name, modes, current = [], None, [], None
+        for line in out.splitlines():
+            if line and not line.startswith(" "):
+                if name:
+                    outputs.append((name, modes, current))
+                name, modes, current = line.split()[0], [], None
+            m = re.match(r"\s+(\d+x\d+) px", line)
+            if m and name:
+                if m.group(1) not in modes:
+                    modes.append(m.group(1))
+                if "current" in line:
+                    current = m.group(1)
+        if name:
+            outputs.append((name, modes, current))
+        return outputs
+
+    @staticmethod
+    def on_mode(combo, output):
+        mode = combo.get_active_id()
+        if mode:
+            subprocess.call(["wlr-randr", "--output", output, "--mode", mode])
+
+    # ---------------------------------------------------------------- about
+    def page_about(self):
+        box = self.page_box(_("About"))
+        logo = Gtk.Image.new_from_icon_name("kiwi-logo", Gtk.IconSize.DIALOG)
+        logo.set_pixel_size(96)
+        logo.set_halign(Gtk.Align.START)
+        box.add(logo)
+        try:
+            text = subprocess.run(["kiwi-info"], capture_output=True, text=True,
+                                  env=dict(os.environ, NO_COLOR="1"), timeout=5).stdout
+        except (OSError, subprocess.SubprocessError):
+            text = "Kiwi OS"
+        lbl = Gtk.Label(label=text.strip("\n"), xalign=0, selectable=True)
+        lbl.get_style_context().add_class("kiwi-mono")
+        sw = Gtk.ScrolledWindow()
+        sw.add(lbl)
+        box.pack_start(sw, True, True, 0)
+        return box
+
+
+if __name__ == "__main__":
+    # Gtk.Application would reject "--page <name>": handle it here.
+    if "--page" in sys.argv:
+        i = sys.argv.index("--page")
+        START_PAGE = sys.argv[i + 1] if i + 1 < len(sys.argv) else None
+        del sys.argv[i:i + 2]
+    sys.exit(run_app(Settings, "org.kiwios.Settings"))

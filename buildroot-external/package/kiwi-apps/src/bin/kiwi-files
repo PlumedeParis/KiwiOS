@@ -1,0 +1,353 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Kiwi Files - a small GTK3 file manager."""
+import os
+import shutil
+import stat
+import sys
+
+sys.path.insert(0, "/usr/lib/kiwi")
+from kiwi_common import (Gdk, GdkPixbuf, Gio, GLib, Gtk, _, ask_text, error_dialog,  # noqa: E402
+                         human_size, icon_button, run_app, spawn)
+
+ICON_SIZE = 48
+TEXT_TYPES = ("text/", "application/json", "application/xml", "application/x-shellscript")
+
+
+class Files(Gtk.ApplicationWindow):
+    clipboard = []      # list of paths
+    clip_cut = False
+
+    def __init__(self, app, files):
+        super().__init__(application=app, title=_("Files"))
+        self.set_default_size(860, 540)
+        self.set_icon_name("kiwi-files")
+        self.history, self.future = [], []
+        self.show_hidden = False
+        self.theme = Gtk.IconTheme.get_default()
+        self.cwd = None
+
+        hb = Gtk.HeaderBar(show_close_button=True)
+        self.set_titlebar(hb)
+        nav = Gtk.Box(spacing=0)
+        nav.get_style_context().add_class("linked")
+        self.btn_back = icon_button("go-previous-symbolic", _("Back"), self.go_back)
+        self.btn_fwd = icon_button("go-next-symbolic", _("Forward"), self.go_forward)
+        nav.add(self.btn_back)
+        nav.add(self.btn_fwd)
+        nav.add(icon_button("go-up-symbolic", _("Up"), self.go_up))
+        hb.pack_start(nav)
+        hb.pack_start(icon_button("go-home-symbolic", _("Home"), self.navigate, GLib.get_home_dir()))
+        self.path_entry = Gtk.Entry(hexpand=True)
+        self.path_entry.set_size_request(320, -1)
+        self.path_entry.connect("activate", lambda e: self.navigate(os.path.expanduser(e.get_text())))
+        hb.set_custom_title(self.path_entry)
+        menu_btn = Gtk.MenuButton(image=Gtk.Image.new_from_icon_name("open-menu-symbolic", Gtk.IconSize.BUTTON))
+        menu = Gtk.Menu()
+        for label, cb in ((_("New Folder"), self.new_folder),
+                          (_("Open Terminal Here"), lambda: spawn("foot", cwd=self.cwd)),
+                          (_("Refresh"), self.refresh)):
+            it = Gtk.MenuItem(label=label)
+            it.connect("activate", lambda _w, c=cb: c())
+            menu.append(it)
+        hid = Gtk.CheckMenuItem(label=_("Show hidden files"))
+        hid.connect("toggled", self.toggle_hidden)
+        menu.append(hid)
+        menu.show_all()
+        menu_btn.set_popup(menu)
+        hb.pack_end(menu_btn)
+
+        paned = Gtk.Paned()
+        self.add(paned)
+        paned.pack1(self.build_places(), False, False)
+
+        # name, path, is_dir, icon pixbuf, sort key
+        self.store = Gtk.ListStore(str, str, bool, GdkPixbuf.Pixbuf, str)
+        self.store.set_sort_column_id(4, Gtk.SortType.ASCENDING)
+        self.view = Gtk.IconView(model=self.store, item_width=96, columns=-1,
+                                 selection_mode=Gtk.SelectionMode.MULTIPLE)
+        self.view.set_text_column(0)
+        self.view.set_pixbuf_column(3)
+        self.view.connect("item-activated", self.on_activate)
+        self.view.connect("button-press-event", self.on_button)
+        self.view.connect("key-press-event", self.on_key)
+        sw = Gtk.ScrolledWindow()
+        sw.add(self.view)
+        right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        right.pack_start(sw, True, True, 0)
+        self.status = Gtk.Label(xalign=0, margin=4)
+        self.status.get_style_context().add_class("dim-label")
+        right.pack_start(self.status, False, False, 0)
+        paned.pack2(right, True, False)
+
+        start = files[0] if files and os.path.isdir(files[0]) else GLib.get_home_dir()
+        self.navigate(start, record=False)
+
+    # ------------------------------------------------------------------ places
+    def build_places(self):
+        lb = Gtk.ListBox()
+        lb.set_size_request(170, -1)
+        home = GLib.get_home_dir()
+        places = [("user-home-symbolic", _("Home"), home)]
+        for sub, label, icon in (("Documents", _("Documents"), "folder-documents-symbolic"),
+                                 ("Downloads", _("Downloads"), "folder-download-symbolic"),
+                                 ("Pictures", _("Pictures"), "folder-pictures-symbolic")):
+            places.append((icon, label, os.path.join(home, sub)))
+        places += [("drive-harddisk-symbolic", _("File System"), "/"),
+                   ("folder-symbolic", _("Temporary files"), "/tmp")]
+        for icon, label, path in places:
+            row = Gtk.ListBoxRow()
+            row.path = path
+            box = Gtk.Box(spacing=8, border_width=6)
+            box.add(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.MENU))
+            box.add(Gtk.Label(label=label, xalign=0))
+            row.add(box)
+            lb.add(row)
+
+        def on_row(_lb, row):
+            os.makedirs(row.path, exist_ok=True)
+            self.navigate(row.path)
+        lb.connect("row-activated", on_row)
+        return lb
+
+    # -------------------------------------------------------------- navigation
+    def navigate(self, path, record=True):
+        path = os.path.abspath(path)
+        if not os.path.isdir(path):
+            error_dialog(self, _("Error"), f"{path}")
+            return
+        if record and self.cwd and self.cwd != path:
+            self.history.append(self.cwd)
+            self.future.clear()
+        self.cwd = path
+        self.refresh()
+
+    def go_back(self):
+        if self.history:
+            self.future.append(self.cwd)
+            self.navigate(self.history.pop(), record=False)
+
+    def go_forward(self):
+        if self.future:
+            self.history.append(self.cwd)
+            self.navigate(self.future.pop(), record=False)
+
+    def go_up(self):
+        self.navigate(os.path.dirname(self.cwd))
+
+    def toggle_hidden(self, item):
+        self.show_hidden = item.get_active()
+        self.refresh()
+
+    def icon_for(self, path, is_dir):
+        if is_dir:
+            names = ["folder"]
+        else:
+            ctype, _unc = Gio.content_type_guess(path, None)
+            gicon = Gio.content_type_get_icon(ctype)
+            names = list(gicon.get_names()) + ["text-x-generic"]
+        info = self.theme.choose_icon(names, ICON_SIZE, Gtk.IconLookupFlags.FORCE_SIZE)
+        try:
+            return info.load_icon() if info else None
+        except GLib.Error:
+            return None
+
+    def refresh(self):
+        self.store.clear()
+        self.path_entry.set_text(self.cwd)
+        self.set_title(os.path.basename(self.cwd) or "/")
+        self.btn_back.set_sensitive(bool(self.history))
+        self.btn_fwd.set_sensitive(bool(self.future))
+        try:
+            names = os.listdir(self.cwd)
+        except OSError as e:
+            self.status.set_text(str(e))
+            return
+        count = 0
+        for name in names:
+            if name.startswith(".") and not self.show_hidden:
+                continue
+            path = os.path.join(self.cwd, name)
+            is_dir = os.path.isdir(path)
+            key = ("0" if is_dir else "1") + name.lower()
+            self.store.append([name, path, is_dir, self.icon_for(path, is_dir), key])
+            count += 1
+        self.status.set_text(f"{count} {_('items')}")
+
+    # ----------------------------------------------------------------- actions
+    def selected_paths(self):
+        return [self.store[p][1] for p in self.view.get_selected_items()]
+
+    def on_activate(self, _view, tree_path):
+        name, path, is_dir = self.store[tree_path][0:3]
+        if is_dir:
+            self.navigate(path)
+        else:
+            self.open_file(path)
+
+    def open_file(self, path):
+        ctype, _unc = Gio.content_type_guess(path, None)
+        if ctype.startswith("image/"):
+            spawn("kiwi-view", path)
+            return
+        if ctype.startswith(TEXT_TYPES) or Gio.content_type_is_a(ctype, "text/plain"):
+            spawn("kiwi-edit", path)
+            return
+        if os.access(path, os.X_OK) and not os.path.isdir(path):
+            spawn("foot", "-H", path, cwd=self.cwd)
+            return
+        app = Gio.AppInfo.get_default_for_type(ctype, False)
+        if app:
+            app.launch([Gio.File.new_for_path(path)], None)
+        else:
+            spawn("kiwi-edit", path)
+
+    def new_folder(self):
+        name = ask_text(self, _("New Folder"), _("Folder name:"))
+        if name:
+            try:
+                os.mkdir(os.path.join(self.cwd, name))
+            except OSError as e:
+                error_dialog(self, _("Error"), str(e))
+            self.refresh()
+
+    def rename(self):
+        paths = self.selected_paths()
+        if len(paths) != 1:
+            return
+        old = paths[0]
+        name = ask_text(self, _("Rename"), _("New name:"), os.path.basename(old))
+        if name:
+            try:
+                os.rename(old, os.path.join(os.path.dirname(old), name))
+            except OSError as e:
+                error_dialog(self, _("Error"), str(e))
+            self.refresh()
+
+    def delete(self):
+        paths = self.selected_paths()
+        if not paths:
+            return
+        dlg = Gtk.MessageDialog(transient_for=self, modal=True,
+                                message_type=Gtk.MessageType.WARNING,
+                                buttons=Gtk.ButtonsType.OK_CANCEL,
+                                text=_("Delete permanently?"))
+        dlg.format_secondary_text("\n".join(os.path.basename(p) for p in paths[:10]))
+        ok = dlg.run() == Gtk.ResponseType.OK
+        dlg.destroy()
+        if not ok:
+            return
+        for p in paths:
+            try:
+                if os.path.isdir(p) and not os.path.islink(p):
+                    shutil.rmtree(p)
+                else:
+                    os.unlink(p)
+            except OSError as e:
+                error_dialog(self, _("Error"), str(e))
+        self.refresh()
+
+    def copy(self, cut=False):
+        Files.clipboard = self.selected_paths()
+        Files.clip_cut = cut
+
+    def paste(self):
+        for src in Files.clipboard:
+            dst = os.path.join(self.cwd, os.path.basename(src))
+            if os.path.abspath(src) == os.path.abspath(dst) and not Files.clip_cut:
+                base, ext = os.path.splitext(dst)
+                dst = f"{base} (copy){ext}"
+            try:
+                if Files.clip_cut:
+                    shutil.move(src, dst)
+                elif os.path.isdir(src):
+                    shutil.copytree(src, dst, symlinks=True)
+                else:
+                    shutil.copy2(src, dst)
+            except (OSError, shutil.Error) as e:
+                error_dialog(self, _("Error"), str(e))
+        if Files.clip_cut:
+            Files.clipboard = []
+        self.refresh()
+
+    def properties(self):
+        paths = self.selected_paths() or [self.cwd]
+        lines = []
+        for p in paths[:5]:
+            st = os.lstat(p)
+            if os.path.isdir(p):
+                total = 0
+                for root, _d, fs in os.walk(p):
+                    for f in fs:
+                        try:
+                            total += os.lstat(os.path.join(root, f)).st_size
+                        except OSError:
+                            pass
+                size = human_size(total)
+            else:
+                size = human_size(st.st_size)
+            lines.append(f"{p}\n  {_('Size')}: {size}   {stat.filemode(st.st_mode)}")
+        dlg = Gtk.MessageDialog(transient_for=self, modal=True, buttons=Gtk.ButtonsType.CLOSE,
+                                text=_("Properties"))
+        dlg.format_secondary_text("\n".join(lines))
+        dlg.run()
+        dlg.destroy()
+
+    def on_button(self, view, event):
+        if event.button != 3:
+            return False
+        tp = view.get_path_at_pos(int(event.x), int(event.y))
+        if tp and not view.path_is_selected(tp):
+            view.unselect_all()
+            view.select_path(tp)
+        elif not tp:
+            view.unselect_all()
+        has_sel = bool(view.get_selected_items())
+        menu = Gtk.Menu()
+        items = []
+        if has_sel:
+            items += [(_("Open"), lambda: [self.on_activate(view, p) for p in view.get_selected_items()[:1]]),
+                      (_("Open With Text Editor"), lambda: [spawn("kiwi-edit", p) for p in self.selected_paths()]),
+                      None,
+                      (_("Cut"), lambda: self.copy(cut=True)),
+                      (_("Copy"), self.copy),
+                      (_("Rename"), self.rename),
+                      (_("Delete"), self.delete),
+                      None]
+        if Files.clipboard:
+            items.append((_("Paste"), self.paste))
+        items += [(_("New Folder"), self.new_folder),
+                  (_("Open Terminal Here"), lambda: spawn("foot", cwd=self.cwd)),
+                  (_("Properties"), self.properties)]
+        for it in items:
+            if it is None:
+                menu.append(Gtk.SeparatorMenuItem())
+                continue
+            mi = Gtk.MenuItem(label=it[0])
+            mi.connect("activate", lambda _w, cb=it[1]: cb())
+            menu.append(mi)
+        menu.show_all()
+        menu.popup_at_pointer(event)
+        return True
+
+    def on_key(self, _view, event):
+        ctrl = event.state & Gdk.ModifierType.CONTROL_MASK
+        key = Gdk.keyval_name(event.keyval)
+        actions = {
+            "Delete": self.delete, "F2": self.rename, "F5": self.refresh,
+            "BackSpace": self.go_up,
+        }
+        ctrl_actions = {"c": self.copy, "x": lambda: self.copy(cut=True), "v": self.paste,
+                        "h": lambda: (setattr(self, "show_hidden", not self.show_hidden), self.refresh()),
+                        "l": self.path_entry.grab_focus, "n": self.new_folder}
+        if ctrl and key in ctrl_actions:
+            ctrl_actions[key]()
+            return True
+        if not ctrl and key in actions:
+            actions[key]()
+            return True
+        return False
+
+
+if __name__ == "__main__":
+    sys.exit(run_app(Files, "org.kiwios.Files"))

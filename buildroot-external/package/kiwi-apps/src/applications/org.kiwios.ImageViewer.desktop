@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Image Viewer
+Name[fr]=Visionneuse d'images
+Comment=View pictures
+Comment[fr]=Afficher des images
+Exec=kiwi-view %F
+Icon=kiwi-view
+Categories=Graphics;Viewer;
+StartupNotify=false
+MimeType=image/png;image/jpeg;image/gif;image/bmp;image/svg+xml;image/webp;image/tiff;

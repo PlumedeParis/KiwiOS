@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Process Viewer (htop)
+Name[fr]=Processus (htop)
+Comment=Interactive process viewer in a terminal
+Comment[fr]=Afficheur de processus interactif
+Exec=foot -e htop
+Icon=kiwi-monitor
+Categories=System;Monitor;ConsoleOnly;
+StartupNotify=false
+

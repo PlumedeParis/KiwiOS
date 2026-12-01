@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Text Editor
+Name[fr]=Éditeur de texte
+Comment=Edit plain text files
+Comment[fr]=Modifier des fichiers texte
+Exec=kiwi-edit %F
+Icon=kiwi-edit
+Categories=Utility;TextEditor;
+StartupNotify=false
+MimeType=text/plain;text/x-log;text/markdown;application/x-shellscript;application/json;

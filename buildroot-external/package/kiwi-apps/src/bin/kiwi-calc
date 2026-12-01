@@ -1,0 +1,152 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Kiwi Calculator - a simple calculator with a safe expression evaluator."""
+import ast
+import math
+import operator
+import sys
+
+sys.path.insert(0, "/usr/lib/kiwi")
+from kiwi_common import Gdk, Gtk, _, run_app  # noqa: E402
+
+_BINOPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
+           ast.Div: operator.truediv, ast.Mod: operator.mod, ast.Pow: operator.pow,
+           ast.FloorDiv: operator.floordiv}
+_UNOPS = {ast.UAdd: operator.pos, ast.USub: operator.neg}
+_FUNCS = {"sqrt": math.sqrt, "sin": lambda x: math.sin(math.radians(x)),
+          "cos": lambda x: math.cos(math.radians(x)), "tan": lambda x: math.tan(math.radians(x)),
+          "ln": math.log, "log": math.log10, "abs": abs}
+_NAMES = {"pi": math.pi, "e": math.e}
+
+
+def safe_eval(expr):
+    """Evaluate an arithmetic expression without using eval()."""
+    expr = (expr.replace("×", "*").replace("÷", "/").replace("−", "-")
+            .replace("^", "**").replace("√", "sqrt").replace("π", "pi").replace(",", "."))
+    expr = expr.replace("%", "/100")
+
+    def ev(node):
+        if isinstance(node, ast.Expression):
+            return ev(node.body)
+        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)):
+            return node.value
+        if isinstance(node, ast.BinOp) and type(node.op) in _BINOPS:
+            left, right = ev(node.left), ev(node.right)
+            if isinstance(node.op, ast.Pow) and abs(right) > 1000:
+                raise ValueError("exponent too large")
+            return _BINOPS[type(node.op)](left, right)
+        if isinstance(node, ast.UnaryOp) and type(node.op) in _UNOPS:
+            return _UNOPS[type(node.op)](ev(node.operand))
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) \
+                and node.func.id in _FUNCS and len(node.args) == 1:
+            return _FUNCS[node.func.id](ev(node.args[0]))
+        if isinstance(node, ast.Name) and node.id in _NAMES:
+            return _NAMES[node.id]
+        raise ValueError("invalid expression")
+
+    return ev(ast.parse(expr, mode="eval"))
+
+
+def fmt(value):
+    if isinstance(value, float):
+        if value.is_integer() and abs(value) < 1e15:
+            return str(int(value))
+        return f"{value:.12g}"
+    return str(value)
+
+
+class Calculator(Gtk.ApplicationWindow):
+    BUTTONS = [
+        ["C", "(", ")", "÷"],
+        ["7", "8", "9", "×"],
+        ["4", "5", "6", "−"],
+        ["1", "2", "3", "+"],
+        ["0", ".", "⌫", "="],
+        ["√", "^", "%", "π"],
+    ]
+
+    def __init__(self, app, _files):
+        super().__init__(application=app, title=_("Calculator"))
+        self.set_default_size(320, 460)
+        self.set_icon_name("kiwi-calc")
+        self.set_titlebar(Gtk.HeaderBar(title=_("Calculator"), show_close_button=True))
+        self.just_evaluated = False
+
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, border_width=10)
+        self.add(box)
+        self.expr_label = Gtk.Label(xalign=1, ellipsize=3)
+        self.expr_label.get_style_context().add_class("calc-expr")
+        box.pack_start(self.expr_label, False, False, 0)
+        self.display = Gtk.Entry(xalign=1, text="0")
+        self.display.get_style_context().add_class("calc-display")
+        self.display.connect("activate", lambda *_a: self.press("="))
+        box.pack_start(self.display, False, False, 0)
+
+        grid = Gtk.Grid(row_spacing=6, column_spacing=6, row_homogeneous=True,
+                        column_homogeneous=True, vexpand=True)
+        for r, row in enumerate(self.BUTTONS):
+            for c, label in enumerate(row):
+                b = Gtk.Button(label=label)
+                ctx = b.get_style_context()
+                if label == "=":
+                    ctx.add_class("calc-eq")
+                elif label in "÷×−+^%√":
+                    ctx.add_class("calc-op")
+                b.connect("clicked", lambda _b, l=label: self.press(l))
+                grid.attach(b, c, r, 1, 1)
+        box.pack_start(grid, True, True, 0)
+        self.connect("key-press-event", self.on_key)
+
+    def text(self):
+        t = self.display.get_text()
+        return "" if t == "0" else t
+
+    def press(self, label):
+        t = self.text()
+        if label == "C":
+            self.display.set_text("0")
+            self.expr_label.set_text("")
+        elif label == "⌫":
+            self.display.set_text(t[:-1] or "0")
+        elif label == "=":
+            if not t:
+                return
+            try:
+                result = fmt(safe_eval(t))
+            except ZeroDivisionError:
+                result = "Error: ÷0"
+            except (ValueError, SyntaxError, TypeError, OverflowError):
+                result = "Error"
+            self.expr_label.set_text(t + " =")
+            self.display.set_text(result)
+            self.just_evaluated = True
+            return
+        else:
+            if self.just_evaluated and (label.isdigit() or label in ".(√π"):
+                t = ""
+            if t.startswith("Error"):
+                t = ""
+            insert = {"√": "√(", "π": "π"}.get(label, label)
+            self.display.set_text(t + insert)
+        self.just_evaluated = False
+        self.display.set_position(-1)
+
+    def on_key(self, _w, event):
+        if self.display.has_focus() and Gdk.keyval_name(event.keyval) not in ("Return", "KP_Enter", "Escape"):
+            self.just_evaluated = False
+            return False
+        name = Gdk.keyval_name(event.keyval)
+        char = chr(Gdk.keyval_to_unicode(event.keyval) or 0)
+        mapping = {"Return": "=", "KP_Enter": "=", "Escape": "C", "BackSpace": "⌫", "Delete": "C"}
+        if name in mapping:
+            self.press(mapping[name])
+            return True
+        trans = {"*": "×", "/": "÷", "-": "−", ",": "."}
+        if char and (char.isdigit() or char in "+-*/().^%,"):
+            self.press(trans.get(char, char))
+            return True
+        return False
+
+
+if __name__ == "__main__":
+    sys.exit(run_app(Calculator, "org.kiwios.Calculator"))

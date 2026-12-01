@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=System Monitor
+Name[fr]=Moniteur système
+Comment=CPU, memory and processes
+Comment[fr]=Processeur, mémoire et processus
+Exec=kiwi-monitor
+Icon=kiwi-monitor
+Categories=System;Monitor;
+StartupNotify=false
+

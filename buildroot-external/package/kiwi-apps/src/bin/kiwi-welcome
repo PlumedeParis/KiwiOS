@@ -1,0 +1,111 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Kiwi OS welcome screen with tips, shown at startup."""
+import os
+import sys
+
+sys.path.insert(0, "/usr/lib/kiwi")
+from kiwi_common import CONFIG_DIR, Gtk, _, is_french, run_app, spawn  # noqa: E402
+
+NO_WELCOME = os.path.join(CONFIG_DIR, "no-welcome")
+
+TIPS_EN = [
+    ("system-search-symbolic", "Open applications",
+     "Click <b>Kiwi</b> in the panel or press the <b>Super</b> (Windows) key, then type."),
+    ("input-mouse-symbolic", "Desktop menu",
+     "Right-click on the wallpaper for a quick menu of apps and power options."),
+    ("input-keyboard-symbolic", "Keyboard &amp; language",
+     "Choose your keyboard layout (e.g. French AZERTY) and language in <b>Settings</b>."),
+    ("utilities-terminal-symbolic", "Terminal",
+     "<b>Ctrl+Alt+T</b> opens a terminal. Try <tt>kiwi-info</tt> and <tt>kiwi-extras list</tt>."),
+    ("video-display-symbolic", "VirtualBox",
+     "Resize the VM window and the desktop follows. Enable <i>Devices → Shared Clipboard → "
+     "Bidirectional</i> to copy &amp; paste with your computer."),
+    ("media-flash-symbolic", "Live system",
+     "Kiwi OS runs from RAM: nothing is written to your disk and changes vanish at reboot."),
+]
+
+TIPS_FR = [
+    ("system-search-symbolic", "Ouvrir des applications",
+     "Cliquez sur <b>Kiwi</b> dans le panneau ou appuyez sur la touche <b>Super</b> (Windows), puis tapez."),
+    ("input-mouse-symbolic", "Menu du bureau",
+     "Clic droit sur le fond d'écran pour un menu rapide des applications et de l'alimentation."),
+    ("input-keyboard-symbolic", "Clavier et langue",
+     "Choisissez la disposition du clavier (ex. AZERTY français) et la langue dans <b>Paramètres</b>."),
+    ("utilities-terminal-symbolic", "Terminal",
+     "<b>Ctrl+Alt+T</b> ouvre un terminal. Essayez <tt>kiwi-info</tt> et <tt>kiwi-extras list</tt>."),
+    ("video-display-symbolic", "VirtualBox",
+     "Redimensionnez la fenêtre de la VM, le bureau suit. Activez <i>Périphériques → Presse-papiers "
+     "partagé → Bidirectionnel</i> pour copier-coller avec votre ordinateur."),
+    ("media-flash-symbolic", "Système live",
+     "Kiwi OS fonctionne en RAM : rien n'est écrit sur votre disque et les changements disparaissent au redémarrage."),
+]
+
+
+class Welcome(Gtk.ApplicationWindow):
+    def __init__(self, app, _files):
+        super().__init__(application=app, title=_("Welcome"))
+        self.set_default_size(620, 560)
+        self.set_position(Gtk.WindowPosition.CENTER)
+        self.set_icon_name("kiwi-logo")
+
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, border_width=22)
+        self.add(outer)
+
+        head = Gtk.Box(spacing=16)
+        logo = Gtk.Image.new_from_icon_name("kiwi-logo", Gtk.IconSize.DIALOG)
+        logo.set_pixel_size(88)
+        head.pack_start(logo, False, False, 0)
+        titles = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4, valign=Gtk.Align.CENTER)
+        t = Gtk.Label(label=_("Welcome to Kiwi OS"), xalign=0)
+        t.get_style_context().add_class("kiwi-title")
+        s = Gtk.Label(label=_("A tiny, fast, friendly Linux desktop."), xalign=0)
+        s.get_style_context().add_class("kiwi-subtitle")
+        titles.add(t)
+        titles.add(s)
+        head.pack_start(titles, True, True, 0)
+        outer.add(head)
+
+        scroller = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        tips = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        for icon, title, text in (TIPS_FR if is_french() else TIPS_EN):
+            card = Gtk.Box(spacing=12)
+            card.get_style_context().add_class("kiwi-card")
+            img = Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.DND)
+            img.get_style_context().add_class("kiwi-accent")
+            card.pack_start(img, False, False, 0)
+            lbl = Gtk.Label(xalign=0, wrap=True, max_width_chars=60)
+            lbl.set_markup(f"<b>{title}</b>\n{text}")
+            card.pack_start(lbl, True, True, 0)
+            tips.add(card)
+        scroller.add(tips)
+        outer.pack_start(scroller, True, True, 0)
+
+        bottom = Gtk.Box(spacing=8)
+        self.check = Gtk.CheckButton(label=_("Show this window at startup"),
+                                     active=not os.path.exists(NO_WELCOME))
+        self.check.connect("toggled", self.on_toggle)
+        bottom.pack_start(self.check, True, True, 0)
+        b1 = Gtk.Button(label=_("Keyboard & Language"))
+        b1.connect("clicked", lambda *_a: spawn("kiwi-settings", "--page", "keyboard"))
+        bottom.pack_start(b1, False, False, 0)
+        b2 = Gtk.Button(label=_("Let's go!"))
+        b2.get_style_context().add_class("suggested-action")
+        b2.connect("clicked", lambda *_a: self.close())
+        bottom.pack_start(b2, False, False, 0)
+        outer.add(bottom)
+
+    def on_toggle(self, check):
+        os.makedirs(CONFIG_DIR, exist_ok=True)
+        if check.get_active():
+            if os.path.exists(NO_WELCOME):
+                os.unlink(NO_WELCOME)
+        else:
+            open(NO_WELCOME, "w").close()
+
+
+if __name__ == "__main__":
+    if "--force" not in sys.argv and os.path.exists(NO_WELCOME):
+        sys.exit(0)
+    sys.argv = [a for a in sys.argv if a != "--force"]
+    sys.exit(run_app(Welcome, "org.kiwios.Welcome"))

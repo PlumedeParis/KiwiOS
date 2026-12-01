@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Welcome to Kiwi OS
+Name[fr]=Bienvenue dans Kiwi OS
+Comment=Tips to get started
+Comment[fr]=Astuces pour bien démarrer
+Exec=kiwi-welcome --force
+Icon=kiwi-logo
+Categories=System;
+StartupNotify=false
+

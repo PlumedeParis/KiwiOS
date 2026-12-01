@@ -1,0 +1,201 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Kiwi System Monitor - CPU/memory graphs and a process list."""
+import os
+import pwd
+import signal
+import sys
+from collections import deque
+
+sys.path.insert(0, "/usr/lib/kiwi")
+from kiwi_common import GLib, Gtk, _, error_dialog, human_size, run_app  # noqa: E402
+
+HISTORY = 60
+GREEN = (0x8E / 255, 0xE0 / 255, 0)
+BLUE = (0.37, 0.69, 1.0)
+CLK_TCK = os.sysconf("SC_CLK_TCK")
+PAGE = os.sysconf("SC_PAGE_SIZE")
+
+
+def read_cpu():
+    with open("/proc/stat") as f:
+        parts = [int(x) for x in f.readline().split()[1:]]
+    idle = parts[3] + (parts[4] if len(parts) > 4 else 0)
+    return sum(parts), idle
+
+
+def read_mem():
+    info = {}
+    with open("/proc/meminfo") as f:
+        for line in f:
+            k, v = line.split(":", 1)
+            info[k] = int(v.split()[0]) * 1024
+    total = info.get("MemTotal", 1)
+    avail = info.get("MemAvailable", 0)
+    return total, total - avail
+
+
+class Graph(Gtk.DrawingArea):
+    def __init__(self, color):
+        super().__init__()
+        self.color = color
+        self.data = deque([0.0] * HISTORY, maxlen=HISTORY)
+        self.set_size_request(-1, 90)
+        self.connect("draw", self.on_draw)
+
+    def push(self, value):
+        self.data.append(max(0.0, min(1.0, value)))
+        self.queue_draw()
+
+    def on_draw(self, _w, cr):
+        w, h = self.get_allocated_width(), self.get_allocated_height()
+        cr.set_source_rgb(0.12, 0.13, 0.14)
+        cr.rectangle(0, 0, w, h)
+        cr.fill()
+        cr.set_source_rgba(1, 1, 1, 0.07)
+        for i in range(1, 4):
+            cr.move_to(0, h * i / 4)
+            cr.line_to(w, h * i / 4)
+        cr.stroke()
+        step = w / (HISTORY - 1)
+        cr.move_to(0, h)
+        for i, v in enumerate(self.data):
+            cr.line_to(i * step, h - v * (h - 2))
+        cr.line_to(w, h)
+        cr.close_path()
+        cr.set_source_rgba(*self.color, 0.25)
+        cr.fill_preserve()
+        cr.set_source_rgb(*self.color)
+        cr.set_line_width(1.5)
+        cr.stroke()
+        return False
+
+
+class Monitor(Gtk.ApplicationWindow):
+    def __init__(self, app, _files):
+        super().__init__(application=app, title=_("System Monitor"))
+        self.set_default_size(720, 560)
+        self.set_icon_name("kiwi-monitor")
+        self.set_titlebar(Gtk.HeaderBar(title=_("System Monitor"), show_close_button=True))
+        self.prev_cpu = read_cpu()
+        self.prev_proc = {}
+        self.ncpu = os.cpu_count() or 1
+
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, border_width=10)
+        self.add(box)
+        graphs = Gtk.Box(spacing=10, homogeneous=True)
+        self.cpu_label, self.cpu_graph = Gtk.Label(xalign=0), Graph(GREEN)
+        self.mem_label, self.mem_graph = Gtk.Label(xalign=0), Graph(BLUE)
+        for lbl, g in ((self.cpu_label, self.cpu_graph), (self.mem_label, self.mem_graph)):
+            col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+            col.add(lbl)
+            col.pack_start(g, True, True, 0)
+            graphs.pack_start(col, True, True, 0)
+        box.pack_start(graphs, False, False, 0)
+
+        # pid, name, user, cpu%, mem bytes, mem text, cmdline
+        self.store = Gtk.ListStore(int, str, str, float, float, str, str)
+        self.store.set_sort_column_id(3, Gtk.SortType.DESCENDING)
+        tv = Gtk.TreeView(model=self.store)
+        self.tree = tv
+        for i, (title, col, sort, fmt) in enumerate([
+                ("PID", 0, 0, None), (_("Name"), 1, 1, None), (_("User"), 2, 2, None),
+                ("CPU %", 3, 3, "{:.1f}"), (_("Memory"), 5, 4, None), (_("Command"), 6, 6, None)]):
+            r = Gtk.CellRendererText()
+            c = Gtk.TreeViewColumn(title, r, text=col)
+            if fmt:
+                c.set_cell_data_func(r, lambda _c, cell, m, it, data: cell.set_property(
+                    "text", data[1].format(m[it][data[0]])), (col, fmt))
+            c.set_sort_column_id(sort)
+            c.set_resizable(True)
+            if col == 6:
+                r.set_property("ellipsize", 3)
+                c.set_expand(True)
+            tv.append_column(c)
+        sw = Gtk.ScrolledWindow()
+        sw.add(tv)
+        box.pack_start(sw, True, True, 0)
+
+        bottom = Gtk.Box(spacing=8)
+        self.summary = Gtk.Label(xalign=0)
+        self.summary.get_style_context().add_class("dim-label")
+        bottom.pack_start(self.summary, True, True, 0)
+        kill = Gtk.Button(label=_("End Process"))
+        kill.get_style_context().add_class("destructive-action")
+        kill.connect("clicked", self.on_kill)
+        bottom.pack_end(kill, False, False, 0)
+        box.pack_start(bottom, False, False, 0)
+
+        self.tick()
+        GLib.timeout_add_seconds(2, self.tick)
+
+    def tick(self):
+        total, idle = read_cpu()
+        dt = total - self.prev_cpu[0]
+        busy = 1.0 - (idle - self.prev_cpu[1]) / dt if dt else 0.0
+        self.prev_cpu = (total, idle)
+        self.cpu_graph.push(busy)
+        self.cpu_label.set_markup(f"<b>{_('CPU')}</b>  {busy * 100:.0f}%  ({self.ncpu} CPU)")
+        mtotal, mused = read_mem()
+        self.mem_graph.push(mused / mtotal)
+        self.mem_label.set_markup(f"<b>{_('Memory')}</b>  {human_size(mused)} / {human_size(mtotal)}")
+        self.update_procs(dt)
+        with open("/proc/uptime") as f:
+            up = int(float(f.read().split()[0]))
+        self.summary.set_text(f"{len(self.store)} {_('Processes')} · {_('Uptime')} "
+                              f"{up // 3600}h {up % 3600 // 60}m")
+        return True
+
+    def update_procs(self, dt_total):
+        sel = self.selected_pid()
+        ticks_now, rows = {}, []
+        for pid in os.listdir("/proc"):
+            if not pid.isdigit():
+                continue
+            try:
+                with open(f"/proc/{pid}/stat") as f:
+                    stat = f.read()
+                name = stat[stat.index("(") + 1:stat.rindex(")")]
+                fields = stat[stat.rindex(")") + 2:].split()
+                ticks = int(fields[11]) + int(fields[12])
+                rss = int(fields[21]) * PAGE
+                with open(f"/proc/{pid}/cmdline", "rb") as f:
+                    cmd = f.read().replace(b"\0", b" ").decode(errors="replace").strip()
+                uid = os.stat(f"/proc/{pid}").st_uid
+            except (OSError, ValueError, IndexError):
+                continue
+            try:
+                user = pwd.getpwuid(uid).pw_name
+            except KeyError:
+                user = str(uid)
+            prev = self.prev_proc.get(pid, ticks)
+            cpu = (ticks - prev) / dt_total * 100 * self.ncpu if dt_total else 0.0
+            ticks_now[pid] = ticks
+            rows.append((int(pid), name, user, cpu, float(rss), human_size(rss), cmd or f"[{name}]"))
+        self.prev_proc = ticks_now
+        self.store.clear()
+        for row in rows:
+            it = self.store.append(row)
+            if row[0] == sel:
+                self.tree.get_selection().select_iter(it)
+
+    def selected_pid(self):
+        model, it = self.tree.get_selection().get_selected()
+        return model[it][0] if it else None
+
+    def on_kill(self, _b):
+        pid = self.selected_pid()
+        if not pid:
+            return
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except PermissionError:
+            if GLib.find_program_in_path("sudo"):
+                os.system(f"sudo -n kill {int(pid)}")
+        except OSError as e:
+            error_dialog(self, _("Error"), str(e))
+        GLib.timeout_add(500, lambda: self.tick() and False)
+
+
+if __name__ == "__main__":
+    sys.exit(run_app(Monitor, "org.kiwios.SystemMonitor"))
