@@ -9,3 +9,7 @@ define KIWIOS_PSPLASH_COLORS
 		$(@D)/psplash-colors.h
 endef
 PSPLASH_POST_PATCH_HOOKS += KIWIOS_PSPLASH_COLORS
+
+# NetSurf's GTK resources embed an XPM icon (glib-compile-resources
+# to-pixdata), so the *host* gdk-pixbuf needs its XPM ("others") loaders.
+HOST_GDK_PIXBUF_CONF_OPTS += -Dothers=enabled
