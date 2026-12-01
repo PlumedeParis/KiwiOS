@@ -2,6 +2,7 @@
 #
 # Report boot progress on the serial console (used by the CI boot test):
 #   KIWIOS-BOOT-OK     init scripts finished
+#   KIWIOS-NET-OK      an IPv4 address was obtained by DHCP
 #   KIWIOS-DESKTOP-OK  the Wayland desktop is up (signalled by the session)
 #
 serial() {
@@ -18,6 +19,20 @@ case "$1" in
 		. /etc/os-release
 		echo "$PRETTY_NAME is up (${up}s)" > /dev/console
 		serial "KIWIOS-BOOT-OK version=$VERSION_ID uptime=${up}s"
+		(
+			# Report the DHCP lease (up to 30 s)
+			i=0
+			while [ $i -lt 60 ]; do
+				ip4=$(ip -4 -o addr show scope global 2>/dev/null | awk '{print $4; exit}')
+				if [ -n "$ip4" ]; then
+					gw=$(ip route 2>/dev/null | awk '/^default/ {print $3; exit}')
+					serial "KIWIOS-NET-OK ip=$ip4 gw=${gw:-none}"
+					exit 0
+				fi
+				sleep 0.5; i=$((i + 1))
+			done
+			serial "KIWIOS-NET-TIMEOUT"
+		) &
 		(
 			# Wait for the desktop session (up to 90 s), then report.
 			i=0
