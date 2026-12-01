@@ -16,9 +16,18 @@ rsvg-convert -w 480  -h 360  "$A/splash.svg"          -o "$B/board/kiwios/splash
 rsvg-convert -w 128  -h 128  "$A/kiwi-logo.svg"       -o "$B/overlay/usr/share/kiwi/kiwi-logo-128.png"
 cp "$A/kiwi-logo.svg" "$B/overlay/usr/share/kiwi/kiwi-logo.svg"
 
-# App icons (SVG, installed by the kiwi-apps package)
-mkdir -p "$B/package/kiwi-apps/src/icons"
-cp "$A"/icons/*.svg "$B/package/kiwi-apps/src/icons/"
+# App icons, installed by the kiwi-apps package into the hicolor theme:
+# SVG (for fuzzel's built-in renderer) + PNG sizes (GTK/Waybar/labwc, which
+# have no SVG loader on Kiwi OS).
+ICONS="$B/package/kiwi-apps/src/icons"
+mkdir -p "$ICONS/scalable"
+cp "$A"/icons/*.svg "$ICONS/scalable/"
+for size in 16 22 24 32 48 64 128; do
+    mkdir -p "$ICONS/${size}x${size}"
+    for svg in "$A"/icons/*.svg; do
+        rsvg-convert -w "$size" -h "$size" "$svg" -o "$ICONS/${size}x${size}/$(basename "${svg%.svg}").png"
+    done
+done
 
 # GRUB theme widgets: selected-item highlight (9-slice, single image used as center)
 python3 - "$TMP" <<'PY'
@@ -39,6 +48,6 @@ done
 # optimise PNG size if optipng is available
 if command -v optipng >/dev/null; then
     optipng -quiet -o2 "$B/overlay/usr/share/kiwi/"*.png "$B/board/kiwios/splash.png" \
-        "$B/board/kiwios/grub/themes/kiwi/"*.png
+        "$B/board/kiwios/grub/themes/kiwi/"*.png "$ICONS"/*/*.png
 fi
 echo "Artwork rendered."

@@ -12,12 +12,14 @@ KIWI_APPS_DEPENDENCIES = python3 python-gobject python-pycairo libgtk3
 
 define KIWI_APPS_INSTALL_TARGET_CMDS
 	mkdir -p $(TARGET_DIR)/usr/lib/kiwi $(TARGET_DIR)/usr/bin \
-		$(TARGET_DIR)/usr/share/applications \
-		$(TARGET_DIR)/usr/share/icons/hicolor/scalable/apps
+		$(TARGET_DIR)/usr/share/applications
 	$(INSTALL) -m 0644 $(@D)/lib/*.py $(TARGET_DIR)/usr/lib/kiwi/
 	$(INSTALL) -m 0755 $(@D)/bin/* $(TARGET_DIR)/usr/bin/
 	$(INSTALL) -m 0644 $(@D)/applications/*.desktop $(TARGET_DIR)/usr/share/applications/
-	$(INSTALL) -m 0644 $(@D)/icons/*.svg $(TARGET_DIR)/usr/share/icons/hicolor/scalable/apps/
+	for d in $(@D)/icons/*; do \
+		$(INSTALL) -d $(TARGET_DIR)/usr/share/icons/hicolor/$$(basename $$d)/apps && \
+		$(INSTALL) -m 0644 $$d/* $(TARGET_DIR)/usr/share/icons/hicolor/$$(basename $$d)/apps/ || exit 1; \
+	done
 endef
 
 $(eval $(generic-package))
