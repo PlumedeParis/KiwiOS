@@ -1,0 +1,11 @@
+# Build trees and outputs - never commit the ISO (GitHub 100 MB file limit)
+/buildroot/
+/build/
+/dl/
+/out/
+*.iso
+*.img
+*.qcow2
+*.vdi
+__pycache__/
+*.pyc
