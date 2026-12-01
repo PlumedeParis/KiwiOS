@@ -13,3 +13,8 @@ PSPLASH_POST_PATCH_HOOKS += KIWIOS_PSPLASH_COLORS
 # NetSurf's GTK resources embed an XPM icon (glib-compile-resources
 # to-pixdata), so the *host* gdk-pixbuf needs its XPM ("others") loaders.
 HOST_GDK_PIXBUF_CONF_OPTS += -Dothers=enabled
+
+# Waybar needs libxkbcommon's xkbregistry, which Buildroot disables by
+# default; it requires libxml2, so make sure libxml2 is built first.
+LIBXKBCOMMON_CONF_OPTS := $(filter-out -Denable-xkbregistry=false,$(LIBXKBCOMMON_CONF_OPTS)) -Denable-xkbregistry=true
+$(LIBXKBCOMMON_TARGET_CONFIGURE): | libxml2
