@@ -1,0 +1,2 @@
+# username uid group gid password home shell groups comment
+kiwi 1000 kiwi 1000 =kiwi /home/kiwi /bin/bash video,input,render,audio,netdev,vboxsf,wheel Kiwi

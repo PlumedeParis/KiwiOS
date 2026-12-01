@@ -1,0 +1,9 @@
+menu "Kiwi OS packages"
+	source "$BR2_EXTERNAL_KIWIOS_PATH/package/libsfdo/Config.in"
+	source "$BR2_EXTERNAL_KIWIOS_PATH/package/labwc/Config.in"
+	source "$BR2_EXTERNAL_KIWIOS_PATH/package/gtk-layer-shell/Config.in"
+	source "$BR2_EXTERNAL_KIWIOS_PATH/package/waybar/Config.in"
+	source "$BR2_EXTERNAL_KIWIOS_PATH/package/fuzzel/Config.in"
+	source "$BR2_EXTERNAL_KIWIOS_PATH/package/vbox-guest-utils/Config.in"
+	source "$BR2_EXTERNAL_KIWIOS_PATH/package/kiwi-apps/Config.in"
+endmenu
