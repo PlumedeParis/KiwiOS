@@ -58,7 +58,7 @@ grub-mkrescue \
 	--fonts="" --locales="" --themes="" \
 	--product-name="Kiwi OS" --product-version="$VERSION" \
 	-o "$ISO" "$STAGE" \
-	-- -volid "KIWIOS" -volset "$BUILD_ID" 2>&1 | grep -v '^xorriso : UPDATE' || true
+	-- -volid "KIWIOS" 2>&1 | grep -v '^xorriso : UPDATE' || true
 
 [ -s "$ISO" ] || { echo "ERROR: ISO was not created" >&2; exit 1; }
 

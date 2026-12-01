@@ -14,7 +14,7 @@ great in **VirtualBox** and **QEMU**.
 
 | | |
 |---|---|
-| **ISO size** | ~150–250 MB (target < 300 MB) |
+| **ISO size** | ~70 MB (target < 300 MB) |
 | **RAM** | runs with 512 MB, 1 GB recommended |
 | **Boot** | GRUB (BIOS + UEFI) → desktop in a few seconds |
 | **Base** | Buildroot 2026.02 LTS · Linux 6.18 LTS · glibc · BusyBox init |
@@ -23,11 +23,9 @@ great in **VirtualBox** and **QEMU**.
 
 ## Screenshots
 
-> _Screenshots coming soon._
->
-> | Desktop | Welcome | Apps |
-> |---|---|---|
-> | ![desktop](docs/screenshots/desktop.png) | ![welcome](docs/screenshots/welcome.png) | ![apps](docs/screenshots/apps.png) |
+![Kiwi OS desktop with the welcome window](docs/screenshots/desktop.png)
+
+_Kiwi OS 1.0.0 in QEMU: labwc + Waybar panel, wallpaper and the welcome app._
 
 ## Features
 

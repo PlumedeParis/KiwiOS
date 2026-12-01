@@ -16,7 +16,9 @@ define KIWI_APPS_INSTALL_TARGET_CMDS
 	$(INSTALL) -m 0644 $(@D)/lib/*.py $(TARGET_DIR)/usr/lib/kiwi/
 	$(INSTALL) -m 0755 $(@D)/bin/* $(TARGET_DIR)/usr/bin/
 	$(INSTALL) -m 0644 $(@D)/applications/*.desktop $(TARGET_DIR)/usr/share/applications/
-	for d in $(@D)/icons/*; do \
+	# PNG sizes only: there is no SVG pixbuf loader on Kiwi OS, and GTK
+	# would otherwise pick the scalable SVG for unusual sizes.
+	for d in $(@D)/icons/*x*; do \
 		$(INSTALL) -d $(TARGET_DIR)/usr/share/icons/hicolor/$$(basename $$d)/apps && \
 		$(INSTALL) -m 0644 $$d/* $(TARGET_DIR)/usr/share/icons/hicolor/$$(basename $$d)/apps/ || exit 1; \
 	done
