@@ -1,0 +1,122 @@
+#!/bin/sh
+#
+# Kiwi OS live initramfs.
+#
+# 1. find the Kiwi OS boot medium (CD/DVD, USB stick, disk) by its build ID
+# 2. optionally copy the compressed root filesystem into RAM ("toram")
+# 3. mount it read-only (squashfs) under a writable tmpfs layer (overlayfs)
+# 4. switch_root into it and start BusyBox init
+#
+# Kernel command line options:
+#   kiwi.toram=auto|yes|no   copy the system to RAM (auto: if enough memory)
+#   kiwi.debug               verbose initramfs + rescue shell before switch_root
+#
+export PATH=/bin:/sbin
+
+mount -t devtmpfs -o mode=0755 devtmpfs /dev 2>/dev/null
+mount -t proc -o nosuid,noexec,nodev proc /proc
+mount -t sysfs -o nosuid,noexec,nodev sysfs /sys
+mount -t tmpfs -o mode=0755,nosuid,nodev tmpfs /run
+
+ID=$(cat /etc/kiwios.id)
+TORAM=auto
+DEBUG=
+QUIET=
+for arg in $(cat /proc/cmdline); do
+	case "$arg" in
+		kiwi.toram=*) TORAM="${arg#kiwi.toram=}" ;;
+		kiwi.toram)   TORAM=yes ;;
+		kiwi.debug)   DEBUG=1 ;;
+		quiet)        QUIET=1 ;;
+	esac
+done
+
+log() {
+	echo "<6>kiwi: $*" > /dev/kmsg 2>/dev/null
+	[ -n "$QUIET" ] || echo "kiwi: $*"
+}
+
+rescue() {
+	echo
+	echo "kiwi: ERROR: $*"
+	echo "kiwi: starting a rescue shell (type 'exit' to continue booting)."
+	setsid sh -c 'exec sh </dev/console >/dev/console 2>&1' || sh
+}
+
+[ -n "$DEBUG" ] && set -x
+log "initramfs for $ID"
+
+M=/run/kiwios
+mkdir -p $M/media $M/lower $M/rw $M/ram
+
+# ---------------------------------------------------------------------------
+# 1. Find the boot medium
+# ---------------------------------------------------------------------------
+find_media() {
+	for dev in /dev/sr[0-9]* /dev/sd[a-z]* /dev/vd[a-z]* /dev/nvme[0-9]*n[0-9]* \
+	           /dev/mmcblk[0-9]* /dev/hd[a-z]* /dev/xvd[a-z]*; do
+		[ -b "$dev" ] || continue
+		mount -o ro "$dev" $M/media 2>/dev/null || continue
+		if [ "$(cat $M/media/kiwios/kiwios.id 2>/dev/null)" = "$ID" ]; then
+			log "found boot medium on $dev"
+			return 0
+		fi
+		umount $M/media 2>/dev/null
+	done
+	return 1
+}
+
+found=
+i=0
+while [ $i -lt 150 ]; do          # up to ~15 s (slow USB sticks)
+	if find_media; then found=1; break; fi
+	sleep 0.1
+	i=$((i + 1))
+done
+[ -n "$found" ] || rescue "Kiwi OS boot medium ($ID) not found."
+
+SQ=$M/media/kiwios/rootfs.squashfs
+[ -f "$SQ" ] || rescue "$SQ is missing."
+
+# ---------------------------------------------------------------------------
+# 2. Copy to RAM?
+# ---------------------------------------------------------------------------
+sq_kb=$(( $(stat -c %s "$SQ") / 1024 ))
+mem_kb=$(awk '/^MemTotal:/ {print $2}' /proc/meminfo)
+if [ "$TORAM" = auto ]; then
+	# keep at least ~400 MiB free for the desktop after the copy
+	if [ "$mem_kb" -gt $((sq_kb + 400 * 1024)) ]; then TORAM=yes; else TORAM=no; fi
+fi
+if [ "$TORAM" = yes ]; then
+	log "copying system to RAM ($((sq_kb / 1024)) MiB)"
+	mount -t tmpfs -o size=$((sq_kb + 4096))k,mode=0755 tmpfs $M/ram
+	if cp "$SQ" $M/ram/rootfs.squashfs; then
+		SQ=$M/ram/rootfs.squashfs
+		umount $M/media 2>/dev/null
+		touch $M/toram
+	else
+		log "not enough RAM, running from the boot medium"
+		rm -f $M/ram/rootfs.squashfs
+		umount $M/ram
+	fi
+fi
+
+# ---------------------------------------------------------------------------
+# 3. squashfs (read-only) + tmpfs (read-write) -> overlayfs
+# ---------------------------------------------------------------------------
+mount -t squashfs -o loop,ro "$SQ" $M/lower || rescue "cannot mount $SQ"
+mount -t tmpfs -o mode=0755 tmpfs $M/rw
+mkdir -p $M/rw/upper $M/rw/work
+mount -t overlay overlay \
+	-o lowerdir=$M/lower,upperdir=$M/rw/upper,workdir=$M/rw/work /newroot \
+	|| rescue "cannot mount the overlay root filesystem"
+
+[ -n "$DEBUG" ] && rescue "debug: about to switch_root (exit to continue)"
+
+# ---------------------------------------------------------------------------
+# 4. Switch to the real root
+# ---------------------------------------------------------------------------
+umount /proc /sys 2>/dev/null
+mount --move /dev /newroot/dev
+mount --move /run /newroot/run
+exec switch_root /newroot /sbin/init
