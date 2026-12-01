@@ -74,6 +74,7 @@ qemu-uefi:
 test:
 	$(TOP)/scripts/qemu-boot-test.sh $(OUT_DIR)/kiwios.iso bios
 	$(TOP)/scripts/qemu-boot-test.sh $(OUT_DIR)/kiwios.iso uefi
+	$(TOP)/scripts/qemu-boot-test.sh $(OUT_DIR)/kiwios.iso bios 512
 
 clean:
 	rm -rf ./build ./out

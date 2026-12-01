@@ -1,0 +1,172 @@
+name: Build Kiwi OS ISO
+
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write   # create the GitHub Release on tags
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BR2_DL_DIR: ${{ github.workspace }}/dl
+  CCACHE_DIR_BR: /home/runner/.buildroot-ccache
+
+jobs:
+  build:
+    name: Build ISO + QEMU boot test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc \
+                      /opt/hostedtoolcache/CodeQL /usr/local/share/boost \
+                      /usr/local/.ghcup /usr/share/swift || true
+          sudo docker image prune --all --force >/dev/null 2>&1 || true
+          df -h /
+
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            build-essential bc cpio rsync unzip file wget git python3 \
+            grub-common grub-pc-bin grub-efi-amd64-bin xorriso mtools \
+            qemu-system-x86 ovmf
+
+      - name: Enable KVM for the boot test
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' \
+            | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm || true
+          ls -l /dev/kvm || echo "no KVM: the boot test will use TCG"
+
+      - name: Set version
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "KIWIOS_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
+          else
+            echo "KIWIOS_VERSION=$(cat VERSION)-dev.${GITHUB_SHA::7}" >> "$GITHUB_ENV"
+          fi
+
+      - name: Restore download cache
+        uses: actions/cache/restore@v4
+        with:
+          path: dl
+          key: br-dl-${{ hashFiles('Makefile', 'buildroot-external/configs/**', 'buildroot-external/package/**/*.mk', 'buildroot-external/package/**/*.hash') }}
+          restore-keys: br-dl-
+
+      - name: Restore ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: ${{ env.CCACHE_DIR_BR }}
+          key: br-ccache-${{ github.run_id }}
+          restore-keys: br-ccache-
+
+      - name: Build ISO (make iso)
+        shell: bash
+        run: |
+          set +e -o pipefail
+          # Full log goes to build.log; only package milestones/errors are echoed.
+          make iso > build.log 2>&1 &
+          pid=$!
+          tail -n +1 -F build.log 2>/dev/null | grep --line-buffered -aE '>>> |\*\*\*' &
+          tailpid=$!
+          wait $pid
+          rc=$?
+          sleep 1; kill $tailpid 2>/dev/null
+          exit $rc
+
+      - name: Save download cache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: dl
+          key: br-dl-${{ hashFiles('Makefile', 'buildroot-external/configs/**', 'buildroot-external/package/**/*.mk', 'buildroot-external/package/**/*.hash') }}-${{ github.run_id }}
+
+      - name: Save ccache
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ env.CCACHE_DIR_BR }}
+          key: br-ccache-${{ github.run_id }}
+
+      - name: Show build log tail on failure
+        if: failure()
+        run: tail -n 200 build.log || true
+
+      - name: ISO size
+        run: |
+          ls -lh out/
+          size=$(stat -c %s out/kiwios.iso)
+          echo "### Kiwi OS ${KIWIOS_VERSION}: ISO $((size / 1024 / 1024)) MiB" >> "$GITHUB_STEP_SUMMARY"
+          test "$size" -lt $((1024 * 1024 * 1024))
+
+      - name: QEMU boot test (BIOS, 1 GiB)
+        run: scripts/qemu-boot-test.sh out/kiwios.iso bios 1024
+
+      - name: QEMU boot test (UEFI, 1 GiB)
+        run: scripts/qemu-boot-test.sh out/kiwios.iso uefi 1024
+
+      - name: QEMU boot test (BIOS, 512 MiB)
+        run: scripts/qemu-boot-test.sh out/kiwios.iso bios 512
+
+      - name: Boot test summary
+        if: always()
+        run: |
+          for f in out/boot-test-*.log; do
+            [ -f "$f" ] || continue
+            echo "#### $(basename "$f")" >> "$GITHUB_STEP_SUMMARY"
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+            grep -a -E 'KIWIOS-|Kernel panic' "$f" | tr -d '\r' >> "$GITHUB_STEP_SUMMARY" || true
+            echo '```' >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Rename ISO for distribution
+        run: |
+          cd out
+          mv kiwios.iso "kiwios-${KIWIOS_VERSION}-x86_64.iso"
+          sha256sum "kiwios-${KIWIOS_VERSION}-x86_64.iso" > "kiwios-${KIWIOS_VERSION}-x86_64.iso.sha256"
+          rm -f kiwios.iso.sha256
+
+      - name: Upload workflow artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kiwios-${{ env.KIWIOS_VERSION }}
+          path: |
+            out/*.iso
+            out/*.sha256
+            out/boot-test-*.log
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ISO="out/kiwios-${KIWIOS_VERSION}-x86_64.iso"
+          NOTES="Kiwi OS ${KIWIOS_VERSION} - hybrid BIOS/UEFI live ISO (x86_64).
+
+          **Run it in VirtualBox:** New VM -> Type *Linux*, Version *Other Linux (64-bit)*, 1024 MB RAM,
+          Graphics Controller *VMSVGA*, attach the ISO to the optical drive, start. See the README for details.
+
+          Verify the download: \`sha256sum -c kiwios-${KIWIOS_VERSION}-x86_64.iso.sha256\`"
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$ISO" "$ISO.sha256" --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" "$ISO" "$ISO.sha256" \
+              --title "Kiwi OS ${KIWIOS_VERSION}" --notes "$NOTES"
+          fi
