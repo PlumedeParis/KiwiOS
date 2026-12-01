@@ -1,0 +1,38 @@
+From: Kiwi OS <kiwios@localhost>
+Subject: meson: make xkbregistry optional
+
+xkbregistry is only used by the sway, Hyprland and niri language modules.
+Build those compositor modules only when it is available, so Waybar can
+be built against a libxkbcommon without xkbregistry (as in Buildroot).
+
+Signed-off-by: Kiwi OS <kiwios@localhost>
+---
+--- a/meson.build
++++ b/meson.build
+@@ -90,7 +90,7 @@
+ libudev = dependency('libudev', required: get_option('libudev'))
+ libevdev = dependency('libevdev', required: get_option('libevdev'))
+ libmpdclient = dependency('libmpdclient', required: get_option('mpd'))
+-xkbregistry = dependency('xkbregistry')
++xkbregistry = dependency('xkbregistry', required: false)
+ libjack = dependency('jack', required: get_option('jack'))
+ libwireplumber = dependency('wireplumber-0.5', required: get_option('wireplumber'))
+ libgps = dependency('libgps', required: get_option('gps'))
+@@ -251,7 +251,7 @@
+     endif
+ endif
+ 
+-if true
++if xkbregistry.found()
+     add_project_arguments('-DHAVE_SWAY', language: 'cpp')
+     src_files += files(
+         'src/modules/sway/ipc/client.cpp',
+@@ -312,7 +312,7 @@
+     man_files += files('man/waybar-dwl-window.5.scd')
+ endif
+ 
+-if true
++if xkbregistry.found()
+     add_project_arguments('-DHAVE_HYPRLAND', language: 'cpp')
+     src_files += files(
+         'src/modules/hyprland/backend.cpp',
