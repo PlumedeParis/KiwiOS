@@ -1,0 +1,15 @@
+config BR2_PACKAGE_VBOX_GUEST_UTILS
+	bool "vbox-guest-utils"
+	depends on BR2_x86_64
+	depends on BR2_TOOLCHAIN_USES_GLIBC # prebuilt binaries
+	select BR2_PACKAGE_ZLIB # VBoxControl
+	help
+	  VirtualBox Guest Additions user space tools, taken from the
+	  official (GPL) VBoxGuestAdditions ISO: VBoxService (time
+	  sync, guest properties, shared folders automount),
+	  VBoxDRMClient (dynamic resizing with the VMSVGA adapter),
+	  VBoxClient (shared clipboard, Wayland aware) and
+	  mount.vboxsf. The kernel drivers (vboxguest, vboxsf,
+	  vmwgfx) come from the mainline Linux kernel.
+
+	  https://www.virtualbox.org

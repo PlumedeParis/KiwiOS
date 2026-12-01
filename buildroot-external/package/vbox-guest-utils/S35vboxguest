@@ -1,0 +1,43 @@
+#!/bin/sh
+#
+# Start VirtualBox guest services (only when running inside VirtualBox).
+#
+
+is_vbox() {
+	grep -qs VirtualBox /sys/class/dmi/id/product_name && return 0
+	grep -qs 0x80ee /sys/bus/pci/devices/*/vendor
+}
+
+start() {
+	is_vbox || return 0
+	printf 'Starting VirtualBox guest services: '
+	modprobe -q vboxguest 2>/dev/null
+	modprobe -q vboxsf 2>/dev/null
+	# wait a little for /dev/vboxguest (udev)
+	i=0
+	while [ ! -e /dev/vboxguest ] && [ $i -lt 20 ]; do sleep 0.1; i=$((i + 1)); done
+	chmod 0666 /dev/vboxuser 2>/dev/null
+	start-stop-daemon -S -q -b -m -p /run/VBoxService.pid \
+		-x /usr/sbin/VBoxService -- -f
+	# Dynamic resizing for the VMSVGA (vmwgfx) adapter
+	if [ -e /dev/dri/card0 ]; then
+		start-stop-daemon -S -q -b -m -p /run/VBoxDRMClient.pid \
+			-x /usr/bin/VBoxDRMClient
+	fi
+	echo OK
+}
+
+stop() {
+	printf 'Stopping VirtualBox guest services: '
+	start-stop-daemon -K -q -p /run/VBoxDRMClient.pid 2>/dev/null
+	start-stop-daemon -K -q -p /run/VBoxService.pid 2>/dev/null
+	rm -f /run/VBoxDRMClient.pid /run/VBoxService.pid
+	echo OK
+}
+
+case "$1" in
+	start) start ;;
+	stop) stop ;;
+	restart|reload) stop; start ;;
+	*) echo "Usage: $0 {start|stop|restart}"; exit 1 ;;
+esac

@@ -1,0 +1,10 @@
+config BR2_PACKAGE_GTK_LAYER_SHELL
+	bool "gtk-layer-shell"
+	depends on BR2_PACKAGE_LIBGTK3_WAYLAND
+	select BR2_PACKAGE_WAYLAND
+	select BR2_PACKAGE_WAYLAND_PROTOCOLS
+	help
+	  Library to create panels and other desktop components for
+	  Wayland using the Layer Shell protocol and GTK3.
+
+	  https://github.com/wmww/gtk-layer-shell

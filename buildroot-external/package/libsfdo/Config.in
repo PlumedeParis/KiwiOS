@@ -1,0 +1,8 @@
+config BR2_PACKAGE_LIBSFDO
+	bool "libsfdo"
+	help
+	  A collection of libraries implementing freedesktop.org
+	  specifications (base directories, desktop entries, icon
+	  themes). Used by labwc for window icons.
+
+	  https://gitlab.freedesktop.org/vyivel/libsfdo

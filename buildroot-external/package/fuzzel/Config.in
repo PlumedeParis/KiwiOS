@@ -1,0 +1,15 @@
+config BR2_PACKAGE_FUZZEL
+	bool "fuzzel"
+	depends on BR2_TOOLCHAIN_USES_GLIBC || BR2_TOOLCHAIN_USES_MUSL # fcft
+	select BR2_PACKAGE_FCFT
+	select BR2_PACKAGE_FONTCONFIG
+	select BR2_PACKAGE_PIXMAN
+	select BR2_PACKAGE_TLLIST
+	select BR2_PACKAGE_LIBXKBCOMMON
+	select BR2_PACKAGE_LIBPNG
+	select BR2_PACKAGE_WAYLAND
+	select BR2_PACKAGE_WAYLAND_PROTOCOLS
+	help
+	  Application launcher for wlroots based Wayland compositors.
+
+	  https://codeberg.org/dnkl/fuzzel
