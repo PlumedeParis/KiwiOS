@@ -160,7 +160,7 @@ class Monitor(Gtk.ApplicationWindow):
                 ticks = int(fields[11]) + int(fields[12])
                 rss = int(fields[21]) * PAGE
                 with open(f"/proc/{pid}/cmdline", "rb") as f:
-                    cmd = f.read().replace(b"\0", b" ").decode(errors="replace").strip()
+                    cmd = " ".join(f.read().replace(b"\0", b" ").decode(errors="replace").split())
                 uid = os.stat(f"/proc/{pid}").st_uid
             except (OSError, ValueError, IndexError):
                 continue
