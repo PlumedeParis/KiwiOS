@@ -1,0 +1,5 @@
+#!/bin/sh
+# Per-session VirtualBox integration: shared clipboard on Wayland.
+[ -e /dev/vboxuser ] || [ -e /dev/vboxguest ] || exit 0
+command -v VBoxClient >/dev/null || exit 0
+exec VBoxClient --clipboard --session-type wayland -f

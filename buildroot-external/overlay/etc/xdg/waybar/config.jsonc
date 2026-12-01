@@ -1,0 +1,86 @@
+// Kiwi OS panel (Waybar). Copy to ~/.config/waybar/ to customise.
+{
+  "layer": "top",
+  "position": "bottom",
+  "height": 34,
+  "spacing": 6,
+  "modules-left": [
+    "custom/launcher",
+    "custom/term",
+    "custom/files",
+    "custom/web",
+    "wlr/taskbar"
+  ],
+  "modules-center": [],
+  "modules-right": [
+    "custom/kbd",
+    "network",
+    "cpu",
+    "memory",
+    "clock",
+    "custom/power"
+  ],
+  "custom/launcher": {
+    "format": "   Kiwi ",
+    "tooltip-format": "Applications (Super)",
+    "on-click": "kiwi-launcher",
+    "tooltip": true
+  },
+  "custom/term": {
+    "format": "",
+    "tooltip-format": "Terminal",
+    "on-click": "foot"
+  },
+  "custom/files": {
+    "format": "",
+    "tooltip-format": "Files",
+    "on-click": "kiwi-files"
+  },
+  "custom/web": {
+    "format": "",
+    "tooltip-format": "Web browser",
+    "on-click": "netsurf-gtk3"
+  },
+  "wlr/taskbar": {
+    "format": "{icon} {title:.24}",
+    "icon-size": 16,
+    "on-click": "activate",
+    "on-click-middle": "close",
+    "tooltip-format": "{title}"
+  },
+  "custom/kbd": {
+    "exec": "kiwi-kbd-indicator",
+    "interval": 3,
+    "format": " {}",
+    "tooltip-format": "Keyboard layout (click to change)",
+    "on-click": "kiwi-settings --page keyboard"
+  },
+  "network": {
+    "format-ethernet": " {ipaddr}",
+    "format-wifi": " {essid}",
+    "format-disconnected": " offline",
+    "tooltip-format": "{ifname}: {ipaddr}/{cidr} via {gwaddr}",
+    "interval": 5
+  },
+  "cpu": {
+    "format": " {usage}%",
+    "interval": 3,
+    "on-click": "kiwi-monitor"
+  },
+  "memory": {
+    "format": " {used:0.1f}G",
+    "interval": 5,
+    "on-click": "kiwi-monitor",
+    "tooltip-format": "{used:0.2f} GiB used of {total:0.2f} GiB"
+  },
+  "clock": {
+    "format": " {:%H:%M}",
+    "format-alt": " {:%a %d %b %Y  %H:%M}",
+    "tooltip-format": "<tt>{calendar}</tt>"
+  },
+  "custom/power": {
+    "format": "",
+    "tooltip-format": "Power",
+    "on-click": "kiwi-power"
+  }
+}

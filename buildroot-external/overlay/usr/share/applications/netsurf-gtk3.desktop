@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Web Browser
+Name[fr]=Navigateur web
+Comment=Browse the web (NetSurf)
+Comment[fr]=Naviguer sur le web (NetSurf)
+Exec=netsurf-gtk3 %U
+Icon=kiwi-browser
+Categories=Network;WebBrowser;
+StartupNotify=false
+MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;

@@ -1,0 +1,8 @@
+#!/bin/sh
+# Run a getty on ttyS0 only if a real UART exists; otherwise sleep forever
+# (so BusyBox init does not respawn us in a tight loop).
+if [ "$(cat /sys/class/tty/ttyS0/type 2>/dev/null)" != "0" ] && \
+   [ -e /sys/class/tty/ttyS0 ] && stty -F /dev/ttyS0 >/dev/null 2>&1; then
+	exec /sbin/getty -L 115200 ttyS0 vt100
+fi
+exec sleep 2147483647

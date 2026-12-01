@@ -1,0 +1,30 @@
+#!/bin/sh
+#
+# Bring up loopback and run a DHCP client on every wired interface.
+# Non-blocking: udhcpc goes to the background if no lease arrives quickly.
+#
+start() {
+	printf "Starting network: "
+	ip link set lo up 2>/dev/null
+	for dev in /sys/class/net/*; do
+		n="${dev##*/}"
+		case "$n" in lo|sit*|tun*|wl*) continue ;; esac
+		ip link set "$n" up 2>/dev/null
+		udhcpc -b -S -t 4 -T 2 -A 5 -i "$n" -p "/run/udhcpc.$n.pid" \
+			-x hostname:"$(hostname)" >/dev/null 2>&1
+	done
+	echo "OK"
+}
+
+stop() {
+	for p in /run/udhcpc.*.pid; do
+		[ -e "$p" ] && kill "$(cat "$p")" 2>/dev/null
+	done
+}
+
+case "$1" in
+	start) start ;;
+	stop) stop ;;
+	restart|reload) stop; start ;;
+	*) echo "Usage: $0 {start|stop|restart}"; exit 1 ;;
+esac

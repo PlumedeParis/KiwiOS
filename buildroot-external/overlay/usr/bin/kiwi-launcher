@@ -1,0 +1,7 @@
+#!/bin/sh
+# Toggle the Kiwi OS application launcher (fuzzel).
+if pidof fuzzel >/dev/null 2>&1; then
+	killall fuzzel
+else
+	exec fuzzel
+fi

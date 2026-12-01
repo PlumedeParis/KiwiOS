@@ -1,0 +1,53 @@
+#!/bin/sh
+#
+# Kiwi OS early setup: read boot options, prepare the live user.
+#   kiwi.lang=en|fr    UI language          (default: en)
+#   kiwi.kbd=<layout>  keyboard layout      (default: us)
+#   kiwi.nogui         text console only
+#   kiwi.safegfx       safe graphics (software cursor, no GPU features)
+#
+case "$1" in
+	start) ;;
+	*) exit 0 ;;
+esac
+
+LANG_OPT=en
+KBD_OPT=us
+for arg in $(cat /proc/cmdline); do
+	case "$arg" in
+		kiwi.lang=*) LANG_OPT="${arg#kiwi.lang=}" ;;
+		kiwi.kbd=*)  KBD_OPT="${arg#kiwi.kbd=}" ;;
+		kiwi.nogui)  touch /run/kiwi-nogui ;;
+		kiwi.safegfx) touch /run/kiwi-safegfx ;;
+	esac
+done
+
+case "$LANG_OPT" in
+	fr*) LOCALE=fr_FR.UTF-8 ;;
+	*)   LOCALE=en_US.UTF-8 ;;
+esac
+
+mkdir -p /etc/kiwi
+cat > /etc/kiwi/boot.conf <<CONF
+# Generated at boot from the kernel command line
+KIWI_LANG=$LOCALE
+KIWI_KBD=$KBD_OPT
+CONF
+
+# Console keyboard layout
+[ "$KBD_OPT" != "us" ] && loadkeys -q "$KBD_OPT" 2>/dev/null
+
+# Populate the live user's home directory from /etc/skel
+if [ ! -e /home/kiwi/.kiwi-skel-done ]; then
+	mkdir -p /home/kiwi
+	cp -a /etc/skel/. /home/kiwi/ 2>/dev/null
+	touch /home/kiwi/.kiwi-skel-done
+	chown -R kiwi:kiwi /home/kiwi
+	chmod 700 /home/kiwi
+fi
+
+# Runtime dirs
+mkdir -p /run/user/1000 /run/kiwi
+chown kiwi:kiwi /run/user/1000 /run/kiwi
+chmod 700 /run/user/1000
+exit 0

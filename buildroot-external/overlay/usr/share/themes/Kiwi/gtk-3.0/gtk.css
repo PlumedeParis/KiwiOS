@@ -1,0 +1,40 @@
+/* Kiwi GTK3 theme: built-in Adwaita dark + kiwi-green accent */
+@import url("resource:///org/gtk/libgtk/theme/Adwaita/gtk-contained-dark.css");
+
+@define-color kiwi_green #8EE000;
+@define-color kiwi_green_dark #6fb300;
+@define-color theme_selected_bg_color #8EE000;
+@define-color theme_selected_fg_color #15170f;
+@define-color theme_bg_color #2b2e30;
+@define-color theme_base_color #1f2123;
+
+selection, *:selected, *:selected:focus,
+treeview.view:selected, flowbox flowboxchild:selected,
+iconview:selected, list row:selected, row:selected {
+  background-color: @kiwi_green;
+  color: #15170f;
+}
+button.suggested-action {
+  background-image: none;
+  background-color: @kiwi_green;
+  border-color: @kiwi_green_dark;
+  color: #15170f;
+  text-shadow: none;
+}
+button.suggested-action:hover { background-color: #a6f51a; }
+switch:checked, checkbutton check:checked, radiobutton radio:checked {
+  background-image: none;
+  background-color: @kiwi_green;
+  border-color: @kiwi_green_dark;
+  color: #15170f;
+}
+scale highlight, progressbar progress, levelbar block.filled {
+  background-image: none;
+  background-color: @kiwi_green;
+  border-color: @kiwi_green_dark;
+}
+entry:focus, textview:focus, spinbutton:focus { border-color: @kiwi_green; box-shadow: inset 0 0 0 1px @kiwi_green; }
+notebook > header tab:checked { box-shadow: inset 0 -3px @kiwi_green; }
+stackswitcher button:checked, button.toggle:checked { box-shadow: inset 0 -3px @kiwi_green; }
+headerbar { background-image: none; background-color: #232527; border-bottom: 1px solid #3a3d40; }
+link, *:link { color: @kiwi_green; }

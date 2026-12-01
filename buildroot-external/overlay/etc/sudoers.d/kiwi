@@ -1,0 +1,2 @@
+# Live system: the default user may administer the machine without a password.
+kiwi ALL=(ALL:ALL) NOPASSWD: ALL

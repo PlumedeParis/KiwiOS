@@ -1,0 +1,15 @@
+#!/bin/sh
+# Boot splash on the framebuffer (skipped in text/debug modes).
+case "$1" in
+	start)
+		grep -qw splash /proc/cmdline || exit 0
+		[ -e /dev/fb0 ] || exit 0
+		export TMPDIR=/run
+		mkdir -p /run
+		/usr/bin/psplash -n >/dev/null 2>&1 &
+		;;
+	stop)
+		TMPDIR=/run /usr/bin/psplash-write QUIT 2>/dev/null
+		;;
+esac
+exit 0

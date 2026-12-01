@@ -1,0 +1,3 @@
+#!/bin/sh
+# Called by getty on tty1: log in user "kiwi" without a password.
+exec /bin/login -f kiwi

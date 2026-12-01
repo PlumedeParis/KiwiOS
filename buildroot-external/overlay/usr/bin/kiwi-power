@@ -1,0 +1,9 @@
+#!/bin/sh
+# Power menu shown from the panel.
+choice=$(printf '%s\n' "Log out" "Restart" "Shut down" | \
+	fuzzel --dmenu --prompt "  Power: " --lines 3 --width 30) || exit 0
+case "$choice" in
+	Log*) labwc --exit ;;
+	Restart) sudo reboot ;;
+	Shut*) sudo poweroff ;;
+esac

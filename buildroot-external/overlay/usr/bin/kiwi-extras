@@ -1,0 +1,83 @@
+#!/bin/bash
+#
+# kiwi-extras - install optional command line tools (static binaries)
+# into ~/.local/bin. Downloads are verified with pinned SHA-256 sums.
+#
+#   kiwi-extras list
+#   kiwi-extras install <tool>... | all
+#   kiwi-extras remove <tool>...
+#
+# Note: Kiwi OS is a live system - installed tools last until reboot.
+#
+set -euo pipefail
+
+DEST="${KIWI_EXTRAS_DIR:-$HOME/.local/bin}"
+
+# name|version|url|sha256|type|path-in-archive|description
+TOOLS=(
+"jq|1.8.2|https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-amd64|b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f|bin|-|JSON processor"
+"micro|2.0.15|https://github.com/zyedidia/micro/releases/download/v2.0.15/micro-2.0.15-linux64-static.tar.gz|267d238eac1e26ed053d13d4d48bd421b87f9eb538b604f0b2f74a85598b6cc2|tgz|micro-2.0.15/micro|Modern terminal text editor"
+"ncdu|2.9.1|https://dev.yorhel.nl/download/ncdu-2.9.1-linux-x86_64.tar.gz|0c6c84b3f763c33baa051c8327f0e736f46f33a8cc061bb951d24517a8c5d73e|tgz|ncdu|Disk usage analyzer"
+)
+
+G=$'\e[1;38;2;142;224;0m'; R=$'\e[0m'
+[ -t 1 ] || { G=; R=; }
+
+field() { echo "$1" | cut -d'|' -f"$2"; }
+find_tool() {
+	local t
+	for t in "${TOOLS[@]}"; do
+		[ "$(field "$t" 1)" = "$1" ] && { echo "$t"; return 0; }
+	done
+	return 1
+}
+
+list() {
+	printf "%-8s %-8s %-10s %s\n" TOOL VERSION STATUS DESCRIPTION
+	local t n
+	for t in "${TOOLS[@]}"; do
+		n=$(field "$t" 1)
+		if [ -x "$DEST/$n" ]; then s="${G}installed${R}"; else s="-"; fi
+		printf "%-8s %-8s %-10b %s\n" "$n" "$(field "$t" 2)" "$s" "$(field "$t" 7)"
+	done
+	echo
+	echo "Install with: kiwi-extras install <tool>   (or: kiwi-extras install all)"
+}
+
+install_one() {
+	local t n url sum type inner tmp
+	t=$(find_tool "$1") || { echo "Unknown tool: $1 (see: kiwi-extras list)" >&2; return 1; }
+	n=$(field "$t" 1); url=$(field "$t" 3); sum=$(field "$t" 4)
+	type=$(field "$t" 5); inner=$(field "$t" 6)
+	tmp=$(mktemp -d)
+	trap 'rm -rf "$tmp"' RETURN
+	echo "${G}==>${R} Downloading $n $(field "$t" 2)..."
+	curl -fL --retry 3 --progress-bar -o "$tmp/dl" "$url"
+	echo "$sum  $tmp/dl" | sha256sum -c --quiet - || {
+		echo "Checksum mismatch for $n - aborting." >&2; return 1; }
+	mkdir -p "$DEST"
+	case "$type" in
+		bin) install -m 0755 "$tmp/dl" "$DEST/$n" ;;
+		tgz) tar -xzf "$tmp/dl" -C "$tmp" "$inner"
+		     install -m 0755 "$tmp/$inner" "$DEST/$n" ;;
+	esac
+	echo "${G}==>${R} Installed $DEST/$n"
+}
+
+case "${1:-list}" in
+	list) list ;;
+	install)
+		shift
+		[ $# -gt 0 ] || { echo "Usage: kiwi-extras install <tool>... | all" >&2; exit 1; }
+		if [ "$1" = all ]; then
+			set -- $(for t in "${TOOLS[@]}"; do field "$t" 1; done)
+		fi
+		for x in "$@"; do install_one "$x"; done
+		;;
+	remove)
+		shift
+		for x in "$@"; do rm -fv "$DEST/$x"; done
+		;;
+	-h|--help|help) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' ;;
+	*) echo "Unknown command: $1 (try: kiwi-extras help)" >&2; exit 1 ;;
+esac

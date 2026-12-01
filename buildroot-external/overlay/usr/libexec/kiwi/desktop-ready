@@ -1,0 +1,4 @@
+#!/bin/sh
+# Run from labwc autostart once the compositor is up.
+touch /run/kiwi/desktop-ready 2>/dev/null
+exit 0

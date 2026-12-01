@@ -1,0 +1,75 @@
+#!/bin/bash
+#
+# kiwi-info - show Kiwi OS version, RAM, disk and a kiwi.
+#
+. /etc/os-release 2>/dev/null
+
+if [ -t 1 ] && [ -z "$NO_COLOR" ]; then
+	G=$'\e[1;38;2;142;224;0m'   # kiwi green
+	L=$'\e[38;2;190;240;120m'   # light green
+	B=$'\e[38;2;150;100;50m'    # brown skin
+	K=$'\e[1;38;2;40;40;40m'    # seeds
+	C=$'\e[1;38;2;245;250;225m' # core
+	W=$'\e[1m'; R=$'\e[0m'
+else
+	G= L= B= K= C= W= R=
+fi
+
+logo=(
+	"${B}       .-\"\"\"\"\"\"-.       ${R}"
+	"${B}     .'${G}  .::::.  ${B}'.     ${R}"
+	"${B}    /${G}  ${L}.${K}:${L}  ${K}|${L}  ${K}:${L}.${G}  ${B}\\     ${R}"
+	"${B}   |${G}  ${K}:${L}:  ${K}-${C}o${K}-${L}  :${K}:${G}  ${B}|    ${R}"
+	"${B}    \\${G}  ${L}'${K}:${L}  ${K}|${L}  ${K}:${L}'${G}  ${B}/     ${R}"
+	"${B}     '.${G}  '::::'  ${B}.'     ${R}"
+	"${B}       '-......-'       ${R}"
+	"                        "
+	"                        "
+	"                        "
+)
+
+mem_total=$(awk '/^MemTotal/ {printf "%d", $2/1024}' /proc/meminfo)
+mem_avail=$(awk '/^MemAvailable/ {printf "%d", $2/1024}' /proc/meminfo)
+mem_used=$((mem_total - mem_avail))
+mem_pct=$((mem_total > 0 ? mem_used * 100 / mem_total : 0))
+root_df=$(df -h / 2>/dev/null | awk 'NR==2 {print $3 " used of " $2 " (" $5 ")"}')
+if [ -e /run/kiwios/toram ]; then src="RAM"; else src="boot media"; fi
+s=$(cut -d. -f1 /proc/uptime)
+up="$((s / 3600))h $((s % 3600 / 60))m $((s % 60))s"
+cpu=$(awk -F': ' '/^model name/ {print $2; exit}' /proc/cpuinfo | tr -s ' ')
+ncpu=$(grep -c ^processor /proc/cpuinfo)
+ip=$(ip -4 -o addr show scope global 2>/dev/null | awk '{print $4; exit}')
+case "$(cat /sys/class/dmi/id/product_name 2>/dev/null)" in
+	*VirtualBox*) virt="VirtualBox" ;;
+	*QEMU*|*"Standard PC"*|*KVM*) virt="QEMU/KVM" ;;
+	*VMware*) virt="VMware" ;;
+	*) virt="$(cat /sys/class/dmi/id/product_name 2>/dev/null || echo unknown)" ;;
+esac
+layout=$(kiwi-kbd-indicator 2>/dev/null)
+
+bar() { # bar <percent>
+	local n=$(($1 / 10)) i out=""
+	for ((i = 0; i < 10; i++)); do
+		if ((i < n)); then out+="${G}#"; else out+="${R}-"; fi
+	done
+	printf '%s%s' "$out" "$R"
+}
+
+info=(
+	"${G}Kiwi OS${R} ${W}${VERSION_ID:-dev}${R}"
+	"${G}----------------------${R}"
+	"${W}Kernel  ${R}$(uname -r)"
+	"${W}Uptime  ${R}$up"
+	"${W}CPU     ${R}${cpu:-unknown} (x$ncpu)"
+	"${W}RAM     ${R}$(bar $mem_pct) ${mem_used} MiB / ${mem_total} MiB"
+	"${W}Disk    ${R}${root_df:-n/a} - live, from $src"
+	"${W}Machine ${R}$virt"
+	"${W}Network ${R}${ip:-not connected}"
+	"${W}Keyboard${R} ${layout:-us}   ${W}Language${R} ${LANG:-C}"
+)
+
+echo
+for i in "${!info[@]}"; do
+	printf '%s  %s\n' "${logo[$i]}" "${info[$i]}"
+done
+echo

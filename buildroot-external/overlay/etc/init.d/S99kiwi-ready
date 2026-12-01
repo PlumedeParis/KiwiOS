@@ -1,0 +1,36 @@
+#!/bin/sh
+#
+# Report boot progress on the serial console (used by the CI boot test):
+#   KIWIOS-BOOT-OK     init scripts finished
+#   KIWIOS-DESKTOP-OK  the Wayland desktop is up (signalled by the session)
+#
+serial() {
+	[ -e /sys/class/tty/ttyS0 ] || return 0
+	[ "$(cat /sys/class/tty/ttyS0/type 2>/dev/null)" = "0" ] && return 0
+	timeout 2 sh -c "echo '$*' > /dev/ttyS0" 2>/dev/null
+}
+
+case "$1" in
+	start)
+		# Init is done: close the boot splash before the desktop takes over.
+		[ -x /etc/init.d/S00psplash ] && /etc/init.d/S00psplash stop
+		up=$(cut -d' ' -f1 /proc/uptime)
+		. /etc/os-release
+		echo "$PRETTY_NAME is up (${up}s)" > /dev/console
+		serial "KIWIOS-BOOT-OK version=$VERSION_ID uptime=${up}s"
+		(
+			# Wait for the desktop session (up to 90 s), then report.
+			i=0
+			while [ $i -lt 180 ]; do
+				if [ -e /run/kiwi/desktop-ready ]; then
+					serial "KIWIOS-DESKTOP-OK uptime=$(cut -d' ' -f1 /proc/uptime)s"
+					exit 0
+				fi
+				[ -e /run/kiwi-nogui ] && exit 0
+				sleep 0.5; i=$((i + 1))
+			done
+			serial "KIWIOS-DESKTOP-TIMEOUT"
+		) &
+		;;
+esac
+exit 0

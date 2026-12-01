@@ -1,0 +1,33 @@
+#!/bin/sh
+#
+# kiwi-autoresize - follow the VM window size.
+#
+# When the host window is resized, the hypervisor (VirtualBox VMSVGA via
+# VBoxDRMClient, QEMU virtio-gpu, ...) changes the preferred mode of the
+# virtual monitor and sends a DRM hotplug event. We apply that preferred
+# mode with wlr-randr.
+#
+apply() {
+	for st in /sys/class/drm/card*-*/status; do
+		[ "$(cat "$st" 2>/dev/null)" = connected ] || continue
+		dir=${st%/status}
+		out=${dir##*/}; out=${out#card*-}
+		mode=$(head -n1 "$dir/modes" 2>/dev/null)
+		[ -n "$mode" ] || continue
+		cur=$(wlr-randr 2>/dev/null | awk -v o="$out" '
+			$1 == o { inout = 1; next }
+			/^[^ ]/ { inout = 0 }
+			inout && /current/ { print $1; exit }')
+		[ "$cur" = "$mode" ] && continue
+		wlr-randr --output "$out" --mode "$mode" 2>/dev/null || \
+			wlr-randr --output "$out" --custom-mode "$mode" 2>/dev/null
+	done
+}
+
+apply
+command -v udevadm >/dev/null || exit 0
+udevadm monitor --udev --subsystem-match=drm 2>/dev/null | while read -r line; do
+	case "$line" in
+		*change*|*add*) sleep 0.3; apply ;;
+	esac
+done
