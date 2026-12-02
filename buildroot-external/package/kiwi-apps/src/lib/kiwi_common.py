@@ -79,6 +79,11 @@ _FR = {
     "System sounds": "Sons système",
     "Play a sound at startup and for alerts.": "Jouer un son au démarrage et pour les alertes.",
     "No sound card was found.": "Aucune carte son n’a été trouvée.",
+    "Password": "Mot de passe", "Unlock": "Déverrouiller", "Log In": "Se connecter",
+    "Incorrect password. Try again.": "Mot de passe incorrect. Réessayez.",
+    "Shut Down": "Éteindre", "Restart": "Redémarrer",
+    "The password for the live session is “kiwi”.": "Le mot de passe de la session live est «\u202fkiwi\u202f».",
+    "Status": "État", "Volume": "Volume", "Create": "Créer",
     "Connected": "Connecté", "Not connected": "Non connecté", "Wired": "Filaire",
     "IP address": "Adresse IP", "Gateway": "Passerelle", "DNS": "DNS", "Interface": "Interface",
     "Kiwi OS connects automatically when a network cable or a virtual network is available.":
@@ -251,3 +256,118 @@ def dim(text, wrap=True):
     lbl = Gtk.Label(label=text, xalign=0, wrap=wrap)
     lbl.get_style_context().add_class("dim-label")
     return lbl
+
+
+# --------------------------------------------------------------------------
+# Full-screen surfaces (login, lock): wallpaper backdrop, clock, password check
+# --------------------------------------------------------------------------
+def wallpaper_file(style=None):
+    try:
+        path = subprocess.run(["kiwi-appearance", "--wallpaper-file"], capture_output=True,
+                              text=True, timeout=3).stdout.strip()
+        if path and os.path.exists(path):
+            return path
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return "/usr/share/backgrounds/kiwi/slate-dark-1080p.jpg"
+
+
+class Backdrop(Gtk.DrawingArea):
+    """The wallpaper, scaled to cover the area, under a dark scrim for legibility."""
+
+    def __init__(self, path=None, scrim=0.55):
+        super().__init__()
+        self.scrim = scrim
+        self.source = None
+        self.cache = None
+        try:
+            self.source = GdkPixbuf.Pixbuf.new_from_file(path or wallpaper_file())
+        except GLib.Error:
+            pass
+        self.connect("draw", self.on_draw)
+
+    def on_draw(self, _w, cr):
+        w, h = self.get_allocated_width(), self.get_allocated_height()
+        r, g, b = rgb(TOKENS["palette"]["gray-950"])
+        cr.set_source_rgb(r, g, b)
+        cr.paint()
+        if self.source:
+            if not self.cache or self.cache[0] != (w, h):
+                sw, sh = self.source.get_width(), self.source.get_height()
+                scale = max(w / sw, h / sh)
+                pb = self.source.scale_simple(int(sw * scale) + 1, int(sh * scale) + 1,
+                                              GdkPixbuf.InterpType.BILINEAR)
+                self.cache = ((w, h), pb)
+            pb = self.cache[1]
+            Gdk.cairo_set_source_pixbuf(cr, pb, (w - pb.get_width()) / 2, (h - pb.get_height()) / 2)
+            cr.paint()
+        cr.set_source_rgba(r, g, b, self.scrim)
+        cr.paint()
+        return False
+
+
+def clock_texts():
+    """(time, date) strings in the session language."""
+    import time as _t
+    now = _t.localtime()
+    hm = _t.strftime("%H:%M", now)
+    if is_french():
+        days = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
+        months = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août",
+                  "septembre", "octobre", "novembre", "décembre"]
+        date = f"{days[now.tm_wday].capitalize()} {now.tm_mday} {months[now.tm_mon - 1]}"
+    else:
+        date = _t.strftime("%A %-d %B", now)
+    return hm, date
+
+
+def check_password(password, user=None):
+    """True if `password` is correct (uses the setuid kiwi-checkpass helper)."""
+    cmd = ["/usr/libexec/kiwi/kiwi-checkpass"] + ([user] if user else [])
+    try:
+        r = subprocess.run(cmd, input=password + "\n", text=True, timeout=10,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return r.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+FULLSCREEN_CSS = """
+.kiwi-clock { font-size: 72px; font-weight: 300; color: #FFFFFF; font-feature-settings: "tnum"; }
+.kiwi-date { font-size: 18px; color: rgba(255, 255, 255, 0.85); }
+.kiwi-name { font-size: 18px; font-weight: 600; color: #FFFFFF; }
+.kiwi-hint { font-size: 12px; color: rgba(255, 255, 255, 0.75); }
+.kiwi-error { font-size: 13px; color: %(error)s; }
+.kiwi-panel { background-color: rgba(15, 17, 20, 0.72); border: 1px solid rgba(255, 255, 255, 0.10);
+              border-radius: 12px; padding: 28px 32px; }
+.kiwi-panel entry { min-height: 36px; min-width: 260px; }
+.kiwi-panel button.suggested-action { min-height: 36px; }
+.kiwi-bar button { background: transparent; border: none; color: #FFFFFF; padding: 6px 12px; }
+.kiwi-bar button:hover { background-color: rgba(255, 255, 255, 0.10); }
+.kiwi-bar label, .kiwi-bar combobox { color: #FFFFFF; }
+""" % {"error": TOKENS["themes"]["dark"]["error"]}
+
+
+def avatar(name, size=72):
+    """A neutral circle with the user's initial."""
+    area = Gtk.DrawingArea()
+    area.set_size_request(size, size)
+    initial = (name[:1] or "?").upper()
+
+    def draw(_w, cr):
+        import math
+        r, g, b = rgb(TOKENS["palette"]["gray-600"])
+        cr.set_source_rgb(r, g, b)
+        cr.arc(size / 2, size / 2, size / 2, 0, 2 * math.pi)
+        cr.fill()
+        layout = area.create_pango_layout(initial)
+        from gi.repository import Pango
+        layout.set_font_description(Pango.FontDescription(f"Inter SemiBold {int(size * 0.30)}"))
+        tw, th = layout.get_pixel_size()
+        cr.set_source_rgb(1, 1, 1)
+        cr.move_to((size - tw) / 2, (size - th) / 2)
+        from gi.repository import PangoCairo
+        PangoCairo.show_layout(cr, layout)
+        return False
+    area.connect("draw", draw)
+    return area

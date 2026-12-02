@@ -1,0 +1,7 @@
+config BR2_PACKAGE_KIWI_AUTH
+	bool "kiwi-auth"
+	select BR2_PACKAGE_LIBXCRYPT
+	help
+	  kiwi-checkpass: a small setuid helper that verifies a
+	  password against /etc/shadow, used by the Kiwi OS login and
+	  lock screens.

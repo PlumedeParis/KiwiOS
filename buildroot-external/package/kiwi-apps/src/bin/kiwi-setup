@@ -1,0 +1,290 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Kiwi OS first-run setup: welcome and language, keyboard, network, done.
+
+    kiwi-setup              show the setup
+    kiwi-setup --first-run  show it only if it has not been completed yet
+"""
+import os
+import re
+import subprocess
+import sys
+
+sys.path.insert(0, "/usr/lib/kiwi")
+import kiwi_common  # noqa: E402
+from kiwi_common import CONFIG_DIR, GLib, Gtk, _, dim, heading  # noqa: E402
+
+DONE_FLAG = os.path.join(CONFIG_DIR, "setup-done")
+LOCALE_CONF = os.path.join(CONFIG_DIR, "locale.conf")
+LABWC_ENV = os.path.join(GLib.get_user_config_dir(), "labwc", "environment")
+
+LANGUAGES = [("en_US.UTF-8", "English", "us"), ("fr_FR.UTF-8", "Français", "fr")]
+LAYOUTS = [("us", "", "English (US)"), ("us", "intl", "English (US, international)"),
+           ("gb", "", "English (UK)"), ("fr", "", "Français (AZERTY)"), ("fr", "bepo", "Français (BÉPO)"),
+           ("be", "", "Belgique / België"), ("ch", "fr", "Suisse (français)"), ("ca", "fr", "Canada (français)"),
+           ("de", "", "Deutsch"), ("es", "", "Español"), ("it", "", "Italiano"), ("pt", "", "Português"),
+           ("nl", "", "Nederlands")]
+
+T = {
+    "Welcome to Kiwi OS": "Bienvenue dans Kiwi OS",
+    "Choose your language to get started.": "Choisissez votre langue pour commencer.",
+    "Keyboard": "Clavier",
+    "Choose the layout that matches your keyboard.": "Choisissez la disposition de votre clavier.",
+    "Type here to test": "Tapez ici pour tester",
+    "Network": "Réseau",
+    "You are connected.": "Vous êtes connecté.",
+    "No connection yet.": "Pas encore de connexion.",
+    "Kiwi OS connects automatically when a network cable or a virtual network is available.":
+        "Kiwi OS se connecte automatiquement dès qu’un câble ou un réseau virtuel est disponible.",
+    "IP address": "Adresse IP",
+    "All set": "Tout est prêt",
+    "Press the Super key or click Applications to open an app. You can change these choices later in Settings.":
+        "Appuyez sur la touche Super ou cliquez sur Applications pour ouvrir une application. "
+        "Vous pourrez modifier ces choix plus tard dans Paramètres.",
+    "The new language will be used after the desktop restarts.":
+        "La nouvelle langue sera utilisée après le redémarrage du bureau.",
+    "Start Using Kiwi OS": "Commencer",
+    "Back": "Retour", "Next": "Suivant", "Skip": "Passer", "Check Again": "Vérifier à nouveau",
+    "Welcome": "Bienvenue",
+}
+
+
+def tr(text, lang):
+    return T.get(text, text) if lang.startswith("fr") else text
+
+
+def sh(*cmd):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=5).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def read_env(path):
+    values = {}
+    try:
+        for line in open(path):
+            if "=" in line:
+                k, v = line.strip().split("=", 1)
+                values[k] = v
+    except OSError:
+        pass
+    return values
+
+
+class Setup(Gtk.ApplicationWindow):
+    def __init__(self, app, _files):
+        super().__init__(application=app, title="Kiwi OS")
+        self.set_default_size(620, 500)
+        self.set_resizable(False)
+        self.set_position(Gtk.WindowPosition.CENTER)
+        self.set_icon_name("kiwi-logo")
+        self.start_lang = os.environ.get("LANG", "en_US.UTF-8")
+        self.lang = self.start_lang
+        env = read_env(LABWC_ENV)
+        self.layout = (env.get("XKB_DEFAULT_LAYOUT", "us"), env.get("XKB_DEFAULT_VARIANT", ""))
+        self.page = 0
+        self.hb = Gtk.HeaderBar(show_close_button=True)
+        self.set_titlebar(self.hb)
+        self.root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.add(self.root)
+        self.build()
+
+    # -------------------------------------------------------------- layout
+    def t(self, text):
+        return tr(text, self.lang)
+
+    def build(self):
+        for c in self.root.get_children():
+            self.root.remove(c)
+        self.hb.set_title(self.t("Welcome"))
+        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.SLIDE_LEFT_RIGHT,
+                               transition_duration=180, vexpand=True)
+        for name, builder in (("welcome", self.page_welcome), ("keyboard", self.page_keyboard),
+                              ("network", self.page_network), ("done", self.page_done)):
+            self.stack.add_named(builder(), name)
+        self.root.pack_start(self.stack, True, True, 0)
+
+        foot = Gtk.Box(spacing=8, margin_start=24, margin_end=24, margin_top=12, margin_bottom=20)
+        self.back = Gtk.Button(label=self.t("Back"))
+        self.back.connect("clicked", lambda *_a: self.go(self.page - 1))
+        self.skip = Gtk.Button(label=self.t("Skip"))
+        self.skip.get_style_context().add_class("flat")
+        self.skip.connect("clicked", lambda *_a: self.finish())
+        self.dots = Gtk.Box(spacing=6, halign=Gtk.Align.CENTER)
+        self.next = Gtk.Button(label=self.t("Next"))
+        self.next.get_style_context().add_class("suggested-action")
+        self.next.connect("clicked", lambda *_a: self.go(self.page + 1))
+        foot.pack_start(self.back, False, False, 0)
+        foot.pack_start(self.skip, False, False, 0)
+        foot.set_center_widget(self.dots)
+        foot.pack_end(self.next, False, False, 0)
+        self.root.pack_end(foot, False, False, 0)
+        self.root.show_all()
+        self.go(self.page, animate=False)
+
+    def frame(self, title, text, *widgets, icon=None):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8,
+                      margin_start=48, margin_end=48, margin_top=36)
+        if icon:
+            img = Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.DIALOG)
+            img.set_pixel_size(72)
+            img.set_halign(Gtk.Align.START)
+            img.set_margin_bottom(12)
+            box.add(img)
+        box.add(heading(title, "title-1"))
+        if text:
+            d = dim(text)
+            d.set_max_width_chars(60)
+            d.set_margin_bottom(16)
+            box.add(d)
+        for w in widgets:
+            box.add(w)
+        return box
+
+    def go(self, index, animate=True):
+        names = ["welcome", "keyboard", "network", "done"]
+        if index >= len(names):
+            self.finish()
+            return
+        self.page = max(0, index)
+        if not animate:
+            self.stack.set_transition_type(Gtk.StackTransitionType.NONE)
+        self.stack.set_visible_child_name(names[self.page])
+        self.stack.set_transition_type(Gtk.StackTransitionType.SLIDE_LEFT_RIGHT)
+        self.back.set_visible(self.page > 0)
+        self.skip.set_visible(self.page == 0)
+        last = self.page == len(names) - 1
+        self.next.set_label(self.t("Start Using Kiwi OS") if last else self.t("Next"))
+        for c in self.dots.get_children():
+            self.dots.remove(c)
+        for i in range(len(names)):
+            dot = Gtk.Label(label="●" if i == self.page else "○")
+            dot.get_style_context().add_class("caption")
+            dot.get_style_context().add_class("accent" if i == self.page else "dim-label")
+            self.dots.add(dot)
+        self.dots.show_all()
+        if names[self.page] == "network":
+            self.refresh_network()
+
+    # -------------------------------------------------------------- pages
+    def choice_list(self, items, active, on_select):
+        lb = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
+        lb.get_style_context().add_class("card")
+        sel = None
+        for key, label in items:
+            r = Gtk.ListBoxRow()
+            r.key = key
+            lbl = Gtk.Label(label=label, xalign=0, margin_start=14, margin_end=14, margin_top=10, margin_bottom=10)
+            r.add(lbl)
+            lb.add(r)
+            if key == active:
+                sel = r
+        if sel:
+            lb.select_row(sel)
+        lb.connect("row-selected", lambda _l, r: r and on_select(r.key))
+        return lb
+
+    def page_welcome(self):
+        lst = self.choice_list([(c, n) for c, n, _k in LANGUAGES], self.lang.split(".")[0] + ".UTF-8",
+                               self.set_language)
+        return self.frame(self.t("Welcome to Kiwi OS"), self.t("Choose your language to get started."),
+                          lst, icon="kiwi-logo")
+
+    def set_language(self, code):
+        if code == self.lang:
+            return
+        self.lang = code
+        kiwi_common._lang = code
+        # suggest the matching keyboard layout
+        for c, _n, kbd in LANGUAGES:
+            if c == code and self.layout[0] in ("us", "fr"):
+                self.set_layout((kbd, ""))
+        GLib.idle_add(self.build)
+
+    def page_keyboard(self):
+        items = [(f"{l}:{v}", label) for l, v, label in LAYOUTS]
+        lst = self.choice_list(items, f"{self.layout[0]}:{self.layout[1]}",
+                               lambda key: self.set_layout(tuple(key.split(":"))))
+        sw = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, min_content_height=190)
+        sw.add(lst)
+        test = Gtk.Entry(placeholder_text=self.t("Type here to test"), margin_top=8)
+        return self.frame(self.t("Keyboard"), self.t("Choose the layout that matches your keyboard."), sw, test)
+
+    def set_layout(self, layout):
+        self.layout = layout
+        env = read_env(LABWC_ENV)
+        env["XKB_DEFAULT_LAYOUT"] = layout[0]
+        if layout[1]:
+            env["XKB_DEFAULT_VARIANT"] = layout[1]
+        else:
+            env.pop("XKB_DEFAULT_VARIANT", None)
+        os.makedirs(os.path.dirname(LABWC_ENV), exist_ok=True)
+        with open(LABWC_ENV, "w") as f:
+            for k, v in env.items():
+                f.write(f"{k}={v}\n")
+        sh("labwc", "--reconfigure")
+        sh("pkill", "-RTMIN+9", "-x", "waybar")
+
+    def page_network(self):
+        self.net_status = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        again = Gtk.Button(label=self.t("Check Again"), halign=Gtk.Align.START, margin_top=8)
+        again.connect("clicked", lambda *_a: self.refresh_network())
+        return self.frame(self.t("Network"), None, self.net_status, again)
+
+    def refresh_network(self):
+        for c in self.net_status.get_children():
+            self.net_status.remove(c)
+        ip = ""
+        for line in sh("ip", "-o", "-4", "addr", "show", "scope", "global").splitlines():
+            parts = line.split()
+            if len(parts) >= 4:
+                ip = parts[3].split("/")[0]
+                break
+        if ip:
+            status = Gtk.Label(label=self.t("You are connected."), xalign=0)
+            status.get_style_context().add_class("success")
+            status.get_style_context().add_class("heading")
+            self.net_status.add(status)
+            self.net_status.add(dim(f"{self.t('IP address')}: {ip}" if not self.lang.startswith("fr")
+                                    else f"{self.t('IP address')} : {ip}"))
+        else:
+            status = Gtk.Label(label=self.t("No connection yet."), xalign=0)
+            status.get_style_context().add_class("heading")
+            self.net_status.add(status)
+            self.net_status.add(dim(self.t("Kiwi OS connects automatically when a network cable or a virtual "
+                                           "network is available.")))
+        self.net_status.show_all()
+
+    def page_done(self):
+        widgets = []
+        if self.lang != self.start_lang:
+            widgets.append(dim(self.t("The new language will be used after the desktop restarts.")))
+        return self.frame(self.t("All set"),
+                          self.t("Press the Super key or click Applications to open an app. "
+                                 "You can change these choices later in Settings."),
+                          *widgets, icon="emblem-ok-symbolic")
+
+    # -------------------------------------------------------------- finish
+    def finish(self):
+        os.makedirs(CONFIG_DIR, exist_ok=True)
+        open(DONE_FLAG, "w").close()
+        if self.lang != self.start_lang:
+            with open(LOCALE_CONF, "w") as f:
+                f.write(f"LANG={self.lang}\n")
+            # ask the session manager to log us straight back in with the new language
+            try:
+                with open("/run/kiwi/relogin", "w") as f:
+                    f.write(os.environ.get("USER", "kiwi") + "\n")
+            except OSError:
+                pass
+            sh("labwc", "--exit")
+        self.get_application().quit()
+
+
+if __name__ == "__main__":
+    if "--first-run" in sys.argv:
+        if os.path.exists(DONE_FLAG):
+            sys.exit(0)
+        sys.argv.remove("--first-run")
+    sys.exit(kiwi_common.run_app(Setup, "org.kiwios.Setup"))

@@ -1,0 +1,10 @@
+config BR2_PACKAGE_GTK_SESSION_LOCK
+	bool "gtk-session-lock"
+	depends on BR2_PACKAGE_LIBGTK3_WAYLAND
+	select BR2_PACKAGE_WAYLAND
+	select BR2_PACKAGE_WAYLAND_PROTOCOLS
+	help
+	  Library to build lock screens with GTK 3 using the
+	  ext-session-lock-v1 Wayland protocol.
+
+	  https://github.com/Cu3PO42/gtk-session-lock

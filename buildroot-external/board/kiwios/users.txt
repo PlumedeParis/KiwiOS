@@ -1,2 +1,3 @@
 # username uid group gid password home shell groups comment
 kiwi 1000 kiwi 1000 =kiwi /home/kiwi /bin/bash video,input,render,audio,netdev,vboxsf,wheel Kiwi
+kiwi-greeter 990 kiwi-greeter 990 ! /var/lib/kiwi-greeter /bin/false video,input,render,audio Kiwi OS login screen

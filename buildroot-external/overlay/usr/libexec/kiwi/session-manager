@@ -1,0 +1,67 @@
+#!/bin/sh
+#
+# Kiwi OS session manager (runs as root on tty1, respawned by init).
+#
+#  - First start of the live system: log in the user in /etc/kiwi/autologin.
+#  - After the user logs out: show the login screen (kiwi-greeter in cage).
+#  - A user may ask to be logged straight back in once (language change in
+#    the setup app) by writing their own name to /run/kiwi/relogin.
+#
+GREETER_DIR=/run/kiwi-greeter
+RESULT=$GREETER_DIR/result
+export LIBSEAT_BACKEND=seatd
+
+if [ -e /run/kiwi-nogui ]; then
+	exec /sbin/getty 38400 tty1 linux
+fi
+
+start_session() {
+	user="$1"
+	id "$user" >/dev/null 2>&1 || return 1
+	[ -n "$2" ] && su -s /bin/sh "$user" -c \
+		"mkdir -p ~/.config/kiwi && echo 'LANG=$2' > ~/.config/kiwi/locale.conf"
+	exec su - "$user" -c "exec kiwi-session"
+}
+
+user=
+# 1. automatic login on the first start of the live system
+if [ -r /etc/kiwi/autologin ] && [ ! -e /run/kiwi/autologin-done ]; then
+	touch /run/kiwi/autologin-done
+	user=$(head -n1 /etc/kiwi/autologin)
+fi
+
+# 2. log straight back in, if the user asked for it (owner must match)
+if [ -z "$user" ] && [ -f /run/kiwi/relogin ]; then
+	req=$(head -n1 /run/kiwi/relogin)
+	owner=$(stat -c %U /run/kiwi/relogin 2>/dev/null)
+	rm -f /run/kiwi/relogin
+	[ -n "$req" ] && [ "$req" = "$owner" ] && user="$req"
+fi
+
+[ -n "$user" ] && start_session "$user"
+
+# 3. login screen
+rm -rf "${GREETER_DIR:?}"
+mkdir -p "$GREETER_DIR"
+chown kiwi-greeter:kiwi-greeter "$GREETER_DIR"
+chmod 700 "$GREETER_DIR"
+. /etc/kiwi/boot.conf 2>/dev/null
+su -s /bin/sh kiwi-greeter -c "
+	export XDG_RUNTIME_DIR=$GREETER_DIR HOME=/var/lib/kiwi-greeter LANG=${KIWI_LANG:-en_US.UTF-8}
+	export LIBSEAT_BACKEND=seatd WLR_RENDERER=pixman GDK_BACKEND=wayland XCURSOR_THEME=Adwaita
+	export XKB_DEFAULT_LAYOUT=${KIWI_KBD:-us} NO_AT_BRIDGE=1 KIWI_GREETER_RESULT=$RESULT
+	exec cage -d -s -- /usr/bin/kiwi-greeter" >/run/kiwi-greeter.log 2>&1
+
+action= ; user= ; lang=
+if [ -r "$RESULT" ]; then
+	action=$(sed -n 's/^action=//p' "$RESULT")
+	user=$(sed -n 's/^user=//p' "$RESULT")
+	lang=$(sed -n 's/^lang=//p' "$RESULT")
+fi
+rm -rf "${GREETER_DIR:?}"
+case "$action" in
+	login)    start_session "$user" "$lang" ;;
+	reboot)   exec reboot ;;
+	poweroff) exec poweroff ;;
+esac
+sleep 1

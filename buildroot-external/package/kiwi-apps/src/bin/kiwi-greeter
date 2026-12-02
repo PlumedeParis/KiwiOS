@@ -1,0 +1,148 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Kiwi OS login screen. Runs full screen in cage as the kiwi-greeter user.
+
+On success it writes the chosen user and language to $KIWI_GREETER_RESULT and
+exits; the session manager (/usr/libexec/kiwi/session-manager) then starts the
+desktop. Restart and Shut down are passed back the same way.
+"""
+import os
+import pwd
+import subprocess
+import sys
+import threading
+
+sys.path.insert(0, "/usr/lib/kiwi")
+from kiwi_common import (FULLSCREEN_CSS, Backdrop, GLib, Gtk, _, add_css,  # noqa: E402
+                         avatar, check_password, clock_texts, is_french)
+
+RESULT = os.environ.get("KIWI_GREETER_RESULT", "/run/kiwi-greeter/result")
+LANGUAGES = [("en_US.UTF-8", "English"), ("fr_FR.UTF-8", "Français")]
+
+
+def users():
+    out = []
+    for p in pwd.getpwall():
+        if 1000 <= p.pw_uid < 60000 and p.pw_shell not in ("/bin/false", "/sbin/nologin"):
+            out.append((p.pw_name, p.pw_gecos.split(",")[0] or p.pw_name))
+    return out or [("kiwi", "Kiwi")]
+
+
+def finish(**values):
+    with open(RESULT, "w") as f:
+        for k, v in values.items():
+            f.write(f"{k}={v}\n")
+    Gtk.main_quit()
+
+
+class Greeter(Gtk.Window):
+    def __init__(self):
+        super().__init__(title="Kiwi OS")
+        self.users = users()
+        self.user, self.display_name = self.users[0]
+        self.lang = os.environ.get("LANG", "en_US.UTF-8")
+
+        overlay = Gtk.Overlay()
+        self.add(overlay)
+        overlay.add(Backdrop(scrim=0.55))
+
+        col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin_top=110, margin_bottom=24)
+        overlay.add_overlay(col)
+        self.time = Gtk.Label()
+        self.time.get_style_context().add_class("kiwi-clock")
+        self.date = Gtk.Label()
+        self.date.get_style_context().add_class("kiwi-date")
+        col.add(self.time)
+        col.add(self.date)
+        col.add(Gtk.Box(vexpand=True))
+
+        panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, halign=Gtk.Align.CENTER)
+        panel.get_style_context().add_class("kiwi-panel")
+        av = avatar(self.display_name)
+        av.set_halign(Gtk.Align.CENTER)
+        panel.add(av)
+        name = Gtk.Label(label=self.display_name)
+        name.get_style_context().add_class("kiwi-name")
+        panel.add(name)
+        self.entry = Gtk.Entry(visibility=False, placeholder_text=_("Password"),
+                               input_purpose=Gtk.InputPurpose.PASSWORD)
+        self.entry.connect("activate", self.on_login)
+        panel.add(self.entry)
+        self.error = Gtk.Label(label="")
+        self.error.get_style_context().add_class("kiwi-error")
+        panel.add(self.error)
+        self.button = Gtk.Button(label=_("Log In"))
+        self.button.get_style_context().add_class("suggested-action")
+        self.button.connect("clicked", self.on_login)
+        panel.add(self.button)
+        if self.user == "kiwi":
+            hint = Gtk.Label(label=_("The password for the live session is “kiwi”."))
+            hint.get_style_context().add_class("kiwi-hint")
+            panel.add(hint)
+        col.add(panel)
+        col.add(Gtk.Box(vexpand=True))
+
+        bar = Gtk.Box(spacing=4, margin_start=16, margin_end=16)
+        bar.get_style_context().add_class("kiwi-bar")
+        lang = Gtk.ComboBoxText()
+        for code, label in LANGUAGES:
+            lang.append(code, label)
+        lang.set_active_id("fr_FR.UTF-8" if is_french() else "en_US.UTF-8")
+        lang.connect("changed", lambda c: setattr(self, "lang", c.get_active_id()))
+        bar.pack_start(lang, False, False, 0)
+        for label, action in ((_("Shut Down"), "poweroff"), (_("Restart"), "reboot")):
+            b = Gtk.Button(label=label)
+            b.connect("clicked", lambda _b, a=action: finish(action=a))
+            bar.pack_end(b, False, False, 0)
+        col.add(bar)
+
+        self.tick()
+        GLib.timeout_add_seconds(5, self.tick)
+
+    def after_show(self):
+        self.entry.grab_focus()
+
+    def tick(self):
+        hm, date = clock_texts()
+        self.time.set_text(hm)
+        self.date.set_text(date)
+        return True
+
+    def on_login(self, *_a):
+        pw = self.entry.get_text()
+        self.entry.set_sensitive(False)
+        self.button.set_sensitive(False)
+        self.error.set_text("")
+
+        def check():
+            ok = check_password(pw, self.user)
+            GLib.idle_add(self.done, ok)
+        threading.Thread(target=check, daemon=True).start()
+
+    def done(self, ok):
+        if ok:
+            finish(action="login", user=self.user, lang=self.lang)
+            return False
+        self.entry.set_text("")
+        self.entry.set_sensitive(True)
+        self.button.set_sensitive(True)
+        self.entry.grab_focus()
+        self.error.set_text(_("Incorrect password. Try again."))
+        subprocess.Popen(["aplay", "-q", "/usr/share/sounds/kiwi/alert.wav"],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return False
+
+
+def main():
+    add_css(FULLSCREEN_CSS)
+    win = Greeter()
+    win.connect("destroy", Gtk.main_quit)
+    win.fullscreen()
+    win.show_all()
+    win.after_show()
+    Gtk.main()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

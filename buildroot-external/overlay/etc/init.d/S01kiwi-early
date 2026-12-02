@@ -52,6 +52,8 @@ fi
 
 # Runtime dirs
 mkdir -p /run/user/1000 /run/kiwi
-chown kiwi:kiwi /run/user/1000 /run/kiwi
+chown kiwi:kiwi /run/user/1000
 chmod 700 /run/user/1000
+# /run/kiwi: shared state (desktop-ready flag, relogin request), sticky like /tmp
+chmod 1777 /run/kiwi
 exit 0
