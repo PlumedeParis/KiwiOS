@@ -162,7 +162,7 @@ class InstallerWindow(Gtk.Window):
 
     def on_left(self):
         if self.page == "welcome":
-            subprocess.Popen(["systemctl", "poweroff"])
+            kiwi_install.power("poweroff")
         elif self.page == "disk":
             self.show_page("welcome")
         elif self.page == "confirm":
@@ -365,7 +365,7 @@ class InstallerWindow(Gtk.Window):
         # Do not eject the disc: this live system still runs from it, and
         # ejecting it hangs the restart. The disc's boot menu starts the
         # installed system from the hard disk by itself.
-        subprocess.Popen(["systemctl", "reboot"])
+        kiwi_install.power("reboot")
 
 
 def main():

@@ -116,8 +116,10 @@ class Installer:
         self.mounts.append(args[-1])
 
     def cleanup(self):
+        subprocess.run(["sync"])
         for m in reversed(self.mounts):
-            subprocess.run(["umount", "-l", m], capture_output=True)
+            if subprocess.run(["umount", "-R", m], capture_output=True).returncode != 0:
+                subprocess.run(["umount", "-l", m], capture_output=True)
         self.mounts = []
 
     def run(self):
@@ -228,6 +230,16 @@ class Installer:
                             "--bootloader-id=kiwios"], stdout=self.log, stderr=subprocess.STDOUT)
         self.progress(0.97, "bootloader")
         self.sh("update-grub", chroot=True)
+
+
+def power(action):
+    """Restart or shut down from the installation disc.
+
+    A normal shutdown hangs while the live system tries to unmount the disc it
+    runs from. Nothing on the live system needs saving and the new disk is
+    already unmounted, so flush the disks and restart at once."""
+    subprocess.run(["sync"])
+    subprocess.Popen(["systemctl", action, "--force", "--force"])
 
 
 def main(argv):
