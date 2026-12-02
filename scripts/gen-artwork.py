@@ -353,7 +353,7 @@ LUCIDE_GLYPHS = {
     "kiwi-files": "folder", "kiwi-edit": "file-text", "kiwi-view": "image",
     "kiwi-calc": "calculator", "kiwi-monitor": "activity", "kiwi-settings": "settings",
     "kiwi-terminal": "square-terminal", "kiwi-browser": "globe",
-    "kiwi-browser-private": "shield", "kiwi-screenshot": "camera",
+    "kiwi-browser-private": "shield", "kiwi-screenshot": "camera", "kiwi-store": "shopping-bag",
 }
 PANEL_GLYPHS = ["layout-grid", "wifi", "wifi-off", "ethernet-port", "unplug", "volume-2", "volume-1",
                 "volume-x", "volume", "power", "lock", "log-out", "rotate-ccw", "keyboard", "search",

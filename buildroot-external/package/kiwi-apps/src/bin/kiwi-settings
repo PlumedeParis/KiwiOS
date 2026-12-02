@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, "/usr/lib/kiwi")
-from kiwi_common import (CONFIG_DIR, TOKENS, GdkPixbuf, GLib, Gtk, _, dim, heading,  # noqa: E402
+from kiwi_common import (edition, CONFIG_DIR, TOKENS, GdkPixbuf, GLib, Gtk, _, dim, heading,  # noqa: E402
                          human_size, is_french, run_app, spawn)
 
 LABWC_ENV = os.path.join(GLib.get_user_config_dir(), "labwc", "environment")
@@ -463,7 +463,12 @@ class Settings(Gtk.ApplicationWindow):
                 cpu = " ".join(line.split(":", 1)[1].split())
                 break
         machine = sh("cat", "/sys/class/dmi/id/product_name") or "—"
-        live = _("memory (live)") if os.path.exists("/run/kiwios/toram") else _("boot medium (live)")
+        if os.path.exists("/run/live/medium"):
+            live = _("installation disc")
+        elif edition() == "full":
+            live = _("hard disk")
+        else:
+            live = _("memory (live)") if os.path.exists("/run/kiwios/toram") else _("boot medium (live)")
         used = mem.get("MemTotal", 0) - mem.get("MemAvailable", 0)
         rows = [row(_("Version"), Gtk.Label(label=info.get("VERSION", "—"), selectable=True)),
                 row(_("Kernel"), Gtk.Label(label=os.uname().release, selectable=True)),

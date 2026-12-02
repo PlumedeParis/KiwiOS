@@ -14,7 +14,7 @@ import sys
 sys.path.insert(0, "/usr/lib/kiwi")
 import gi  # noqa: E402
 
-from kiwi_common import Gdk, Gio, GLib, Gtk, _, add_css, avatar, token  # noqa: E402
+from kiwi_common import Gdk, Gio, GLib, Gtk, _, add_css, avatar, power_command, token  # noqa: E402
 
 gi.require_version("GtkLayerShell", "0.1")
 from gi.repository import GtkLayerShell  # noqa: E402
@@ -99,8 +99,8 @@ class Menu(Gtk.Window):
         who.add(avatar(name, 32))
         who.add(Gtk.Label(label=name))
         foot.pack_start(who, False, False, 0)
-        for icon, label, cmd in (("system-shutdown-symbolic", tr("Shut Down"), ["sudo", "poweroff"]),
-                                 ("system-reboot-symbolic", tr("Restart"), ["sudo", "reboot"]),
+        for icon, label, cmd in (("system-shutdown-symbolic", tr("Shut Down"), power_command("poweroff")),
+                                 ("system-reboot-symbolic", tr("Restart"), power_command("reboot")),
                                  ("system-log-out-symbolic", tr("Log Out"), ["labwc", "--exit"]),
                                  ("system-lock-screen-symbolic", tr("Lock"), ["kiwi-lock"])):
             b = Gtk.Button.new_from_icon_name(icon, Gtk.IconSize.BUTTON)

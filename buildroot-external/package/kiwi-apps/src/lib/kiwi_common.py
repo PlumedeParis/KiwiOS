@@ -94,6 +94,7 @@ _FR = {
         "Kiwi OS se connecte automatiquement dès qu’un câble ou un réseau virtuel est disponible.",
     "Version": "Version", "Kernel": "Noyau", "Disk": "Disque", "Machine": "Machine",
     "Running from": "Exécuté depuis", "memory (live)": "la mémoire (live)", "boot medium (live)": "le support de démarrage (live)",
+    "installation disc": "le disque d’installation", "hard disk": "le disque dur",
     "used": "utilisé", "of": "sur",
 }
 
@@ -325,8 +326,83 @@ def clock_texts():
     return hm, date
 
 
+# --------------------------------------------------------------------------
+# Editions: "lite" (Buildroot live system) and "full" (Kiwi OS 2, Debian)
+# --------------------------------------------------------------------------
+def edition():
+    try:
+        with open("/etc/kiwi/edition") as f:
+            return f.read().strip() or "lite"
+    except OSError:
+        return "lite"
+
+
+def power_command(action):
+    """Command line that shuts down ("poweroff") or restarts ("reboot") the computer."""
+    if os.path.isdir("/run/systemd/system"):
+        return ["systemctl", action]
+    return ["sudo", action]
+
+
+def pam_authenticate(user, password, service="kiwi-lock"):
+    """Check a password with PAM (Kiwi OS 2). Pure ctypes, no extra module needed."""
+    import ctypes
+    import ctypes.util
+
+    class PamMessage(ctypes.Structure):
+        _fields_ = [("msg_style", ctypes.c_int), ("msg", ctypes.c_char_p)]
+
+    class PamResponse(ctypes.Structure):
+        _fields_ = [("resp", ctypes.c_void_p), ("resp_retcode", ctypes.c_int)]
+
+    conv_func = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_int,
+                                 ctypes.POINTER(ctypes.POINTER(PamMessage)),
+                                 ctypes.POINTER(ctypes.POINTER(PamResponse)), ctypes.c_void_p)
+
+    class PamConv(ctypes.Structure):
+        _fields_ = [("conv", conv_func), ("appdata_ptr", ctypes.c_void_p)]
+
+    try:
+        libpam = ctypes.CDLL(ctypes.util.find_library("pam"))
+        libc = ctypes.CDLL(ctypes.util.find_library("c"))
+    except OSError:
+        return False
+    libc.calloc.restype = ctypes.c_void_p
+    libc.calloc.argtypes = [ctypes.c_size_t, ctypes.c_size_t]
+    libc.strdup.restype = ctypes.c_void_p
+    libc.strdup.argtypes = [ctypes.c_char_p]
+    secret = password.encode()
+
+    def converse(n, messages, response, _data):
+        addr = libc.calloc(n, ctypes.sizeof(PamResponse))
+        if not addr:
+            return 5                                   # PAM_BUF_ERR
+        replies = ctypes.cast(addr, ctypes.POINTER(PamResponse))
+        for i in range(n):
+            if messages[i].contents.msg_style in (1, 2):   # PAM_PROMPT_ECHO_OFF / _ON
+                replies[i].resp = libc.strdup(secret)
+        response[0] = replies
+        return 0
+
+    callback = conv_func(converse)
+    conv = PamConv(callback, None)
+    handle = ctypes.c_void_p()
+    libpam.pam_start.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.POINTER(PamConv),
+                                 ctypes.POINTER(ctypes.c_void_p)]
+    libpam.pam_authenticate.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    libpam.pam_end.argtypes = [ctypes.c_void_p, ctypes.c_int]
+    if libpam.pam_start(service.encode(), user.encode(), ctypes.byref(conv), ctypes.byref(handle)) != 0:
+        return False
+    result = libpam.pam_authenticate(handle, 0)
+    libpam.pam_end(handle, result)
+    return result == 0
+
+
 def check_password(password, user=None):
-    """True if `password` is correct (uses the setuid kiwi-checkpass helper)."""
+    """True if `password` is correct (PAM on Kiwi OS 2, the setuid kiwi-checkpass helper on Lite)."""
+    if not os.path.exists("/usr/libexec/kiwi/kiwi-checkpass"):
+        import pwd
+        return pam_authenticate(user or pwd.getpwuid(os.getuid()).pw_name, password)
     cmd = ["/usr/libexec/kiwi/kiwi-checkpass"] + ([user] if user else [])
     try:
         r = subprocess.run(cmd, input=password + "\n", text=True, timeout=10,
