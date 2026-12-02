@@ -9,7 +9,15 @@ case "$1" in
 		/usr/bin/psplash -n >/dev/null 2>&1 &
 		;;
 	stop)
+		pidof psplash >/dev/null 2>&1 || exit 0
 		TMPDIR=/run /usr/bin/psplash-write QUIT 2>/dev/null
+		# Wait until the splash has really exited: it restores the console
+		# when it quits, which must not happen after the desktop has started.
+		i=0
+		while pidof psplash >/dev/null 2>&1 && [ $i -lt 30 ]; do
+			sleep 0.1; i=$((i + 1))
+		done
+		pidof psplash >/dev/null 2>&1 && killall -9 psplash 2>/dev/null
 		;;
 esac
 exit 0
