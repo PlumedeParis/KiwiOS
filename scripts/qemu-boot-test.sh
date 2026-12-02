@@ -71,7 +71,9 @@ while :; do
 		result=0; break
 	fi
 	if grep -qaE "Kernel panic|rescue shell|KIWIOS-(NET|DESKTOP)-TIMEOUT" "$LOG"; then
-		echo "!!  failure detected on the serial console"; break
+		echo "!!  failure detected on the serial console"
+		sleep 6     # let the guest print its diagnostics
+		break
 	fi
 	if ! kill -0 $QEMU_PID 2>/dev/null; then
 		echo "!!  QEMU exited unexpectedly"; break

@@ -46,8 +46,9 @@ case "$1" in
 			done
 			serial "KIWIOS-DESKTOP-TIMEOUT"
 			# diagnostics for the boot test
-			serial "processes: $(ps w | grep -E 'labwc|cage|session-manager|kiwi-session' | grep -v grep | tr -s ' ' | tr '\n' ';')"
+			serial "processes: $(ps -o pid,stat,args | grep -vE '\[|ps -o|grep' | tail -n 25 | tr -s ' ' | tr '\n' ';')"
 			serial "labwc log: $(grep -v 'deprecated\|no longer supported' /home/kiwi/.cache/labwc.log 2>/dev/null | tail -n 8 | tr '\n' ';')"
+			serial "devices: $(ls -l /dev/dri/ /dev/input/event* 2>&1 | tr -s ' ' | tr '\n' ';') vt=$(cat /sys/class/tty/tty0/active) id=$(id kiwi) seatd=$(pidof seatd)"
 			serial "greeter log: $(tail -n 4 /run/kiwi-greeter.log 2>/dev/null | tr '\n' ';')"
 			serial "messages: $(tail -n 8 /var/log/messages 2>/dev/null | tr '\n' ';')"
 		) &
