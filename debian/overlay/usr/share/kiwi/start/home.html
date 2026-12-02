@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<!-- Generated from design/tokens.json by scripts/gen-theme.py - do not edit. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="dark light">
+<title>New Tab</title>
+<style>
+:root { --bg: #F4F5F7; --fg: #15181C; --view: #FFFFFF; --border: #C9CED4;
+        --muted: #5E6570; --accent: #3566EB; --accent-fg: #FFFFFF; --focus: #3566EB; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #15181C; --fg: #E9EBEE; --view: #15181C; --border: #454C55;
+          --muted: #8B929C; --accent: #3566EB; --accent-fg: #FFFFFF; --focus: #6F9BFF; }
+  .logo-light { display: none; }
+  .logo-dark { display: inline; }
+}
+html, body { margin: 0; padding: 0; background: var(--bg); color: var(--fg); font-family: Inter, sans-serif; }
+.page { max-width: 600px; margin: 0 auto; padding: 16vh 24px 0 24px; text-align: center; }
+img { height: 44px; margin-bottom: 36px; }
+.logo-dark { display: none; }
+form { display: flex; gap: 8px; margin: 0; }
+input.q { flex: 1; min-width: 0; padding: 11px 14px; font: inherit; font-size: 15px; color: var(--fg);
+          background: var(--view); border: 1px solid var(--border); border-radius: 6px; }
+input.q:focus { outline: 2px solid var(--focus); outline-offset: 1px; }
+button { padding: 11px 18px; font: inherit; font-size: 15px; font-weight: 600; color: var(--accent-fg);
+         background: var(--accent); border: 1px solid var(--accent); border-radius: 6px; cursor: pointer; }
+p { color: var(--muted); font-size: 13px; margin-top: 18px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <img class="logo-light" src="/usr/share/kiwi/kiwi-lockup-dark-48.png" alt="Kiwi OS">
+  <img class="logo-dark" src="/usr/share/kiwi/kiwi-lockup-light-48.png" alt="Kiwi OS">
+  <form action="https://duckduckgo.com/" method="get">
+    <input class="q" id="q" type="search" name="q" placeholder="Search the web" autofocus>
+    <button id="go" type="submit">Search</button>
+  </form>
+  <p id="hint">Search privately with DuckDuckGo, or type an address above.</p>
+</div>
+<script>
+if ((navigator.language || "").toLowerCase().startsWith("fr")) {
+  document.documentElement.lang = "fr";
+  document.title = "Nouvel onglet";
+  document.getElementById("q").placeholder = "Rechercher sur le web";
+  document.getElementById("go").textContent = "Rechercher";
+  document.getElementById("hint").textContent = "Recherchez en toute confidentialit\u00e9 avec DuckDuckGo, ou saisissez une adresse ci-dessus.";
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,554 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Kiwi OS first-start setup: language, keyboard, time zone, account, updates.
+
+Runs full screen in cage (started by greetd as _greetd) the first time an
+installed Kiwi OS starts. The account is created by the root helper
+/usr/libexec/kiwi/oobe-helper, then the new user is logged in through greetd.
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import unicodedata
+
+sys.path.insert(0, "/usr/lib/kiwi")
+import kiwi_common  # noqa: E402
+from kiwi_common import Backdrop, GLib, Gtk, add_css, avatar, dim, heading, rgb, token  # noqa: E402
+import kiwi_greetd  # noqa: E402
+
+STATE_DIR = "/var/lib/kiwi/oobe"
+PROGRESS = os.path.join(STATE_DIR, "progress.json")
+PRESEED = "/etc/kiwi/oobe-preseed.json"
+HELPER = ["sudo", "-n", "/usr/libexec/kiwi/oobe-helper"]
+
+LANGUAGES = [("en_US.UTF-8", "English", "us", "America/New_York"),
+             ("fr_FR.UTF-8", "Français", "fr", "Europe/Paris")]
+LAYOUTS = [("us", "", "English (US)"), ("us", "intl", "English (US, international)"),
+           ("gb", "", "English (UK)"), ("fr", "", "Français (AZERTY)"), ("fr", "bepo", "Français (BÉPO)"),
+           ("be", "", "Belgique / België"), ("ch", "fr", "Suisse (français)"), ("ca", "fr", "Canada (français)"),
+           ("ca", "", "Canada (English)"), ("de", "", "Deutsch"), ("ch", "", "Schweiz (Deutsch)"),
+           ("es", "", "Español"), ("it", "", "Italiano"), ("pt", "", "Português"),
+           ("br", "", "Português (Brasil)"), ("nl", "", "Nederlands"), ("se", "", "Svenska"),
+           ("no", "", "Norsk"), ("dk", "", "Dansk"), ("fi", "", "Suomi"), ("pl", "", "Polski"),
+           ("tr", "", "Türkçe"), ("ru", "", "Русский"), ("jp", "", "日本語")]
+PAGES = ["language", "keyboard", "timezone", "account", "updates", "finish"]
+
+T = {
+    "Welcome to Kiwi OS": "Bienvenue dans Kiwi OS",
+    "Let’s set up your computer. First, choose your language.":
+        "Configurons votre ordinateur. Choisissez d’abord votre langue.",
+    "Keyboard layout": "Disposition du clavier",
+    "Is this the right keyboard layout?": "Est-ce la bonne disposition de clavier ?",
+    "Type here to test": "Tapez ici pour tester",
+    "Applying the keyboard layout…": "Application de la disposition du clavier…",
+    "Time zone": "Fuseau horaire",
+    "Choose where you are, to show the right time.": "Choisissez où vous êtes pour afficher la bonne heure.",
+    "Search for a city": "Rechercher une ville",
+    "Who’s going to use this computer?": "Qui va utiliser cet ordinateur ?",
+    "This account is an administrator: it can install apps and change settings.":
+        "Ce compte est administrateur : il peut installer des applications et modifier les paramètres.",
+    "Your name": "Votre nom", "User name": "Nom d’utilisateur", "Password": "Mot de passe",
+    "Confirm password": "Confirmer le mot de passe", "Computer name": "Nom de l’ordinateur",
+    "Used to log in. Lowercase letters, digits, - and _.":
+        "Sert à se connecter. Lettres minuscules, chiffres, - et _.",
+    "Enter your name.": "Saisissez votre nom.",
+    "The user name must start with a letter and use only lowercase letters, digits, - and _.":
+        "Le nom d’utilisateur doit commencer par une lettre et ne contenir que des minuscules, chiffres, - et _.",
+    "This user name is not available.": "Ce nom d’utilisateur n’est pas disponible.",
+    "Choose a password of at least 4 characters.": "Choisissez un mot de passe d’au moins 4 caractères.",
+    "The passwords do not match.": "Les mots de passe ne correspondent pas.",
+    "The computer name can use letters, digits and -.":
+        "Le nom de l’ordinateur peut contenir des lettres, des chiffres et -.",
+    "Updates and privacy": "Mises à jour et confidentialité",
+    "Install security updates automatically": "Installer automatiquement les mises à jour de sécurité",
+    "Recommended. Updates are downloaded in the background and installed without interrupting you.":
+        "Recommandé. Les mises à jour sont téléchargées en arrière-plan et installées sans vous déranger.",
+    "Kiwi OS does not collect any information about you or how you use your computer.":
+        "Kiwi OS ne collecte aucune information sur vous ni sur l’utilisation de votre ordinateur.",
+    "Setting things up for you": "Préparation de votre ordinateur",
+    "This takes a few seconds.": "Cela prend quelques secondes.",
+    "Something went wrong": "Un problème est survenu",
+    "Back": "Retour", "Next": "Suivant", "Finish": "Terminer", "Try Again": "Réessayer",
+}
+
+LANG = os.environ.get("LANG", "en_US.UTF-8")
+
+
+def t(text):
+    return T.get(text, text) if LANG.startswith("fr") else text
+
+
+def load_progress():
+    try:
+        with open(PROGRESS) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def save_progress(data):
+    try:
+        os.makedirs(STATE_DIR, exist_ok=True)
+        with open(PROGRESS, "w") as f:
+            json.dump(data, f)
+        with open(os.path.join(STATE_DIR, "lang"), "w") as f:
+            f.write(data.get("lang", "en_US.UTF-8"))
+    except OSError:
+        pass
+
+
+def timezones():
+    zones = set()
+    try:
+        for line in open("/usr/share/zoneinfo/zone1970.tab"):
+            if not line.startswith("#"):
+                parts = line.split("\t")
+                if len(parts) >= 3:
+                    zones.add(parts[2].strip())
+    except OSError:
+        pass
+    zones.add("Etc/UTC")
+    return sorted(zones)
+
+
+def tz_label(zone):
+    if zone == "Etc/UTC":
+        return "UTC"
+    parts = zone.split("/")
+    return f"{parts[-1].replace('_', ' ')}  ·  {' / '.join(p.replace('_', ' ') for p in parts[:-1])}"
+
+
+def suggest_username(fullname):
+    first = fullname.strip().split(" ")[0] if fullname.strip() else ""
+    ascii_name = unicodedata.normalize("NFKD", first).encode("ascii", "ignore").decode().lower()
+    name = re.sub(r"[^a-z0-9_-]", "", ascii_name)
+    if name and not name[0].isalpha():
+        name = "u" + name
+    return name[:32]
+
+
+def current_layout():
+    vals = {}
+    try:
+        for line in open("/etc/default/keyboard"):
+            if "=" in line:
+                k, v = line.strip().split("=", 1)
+                vals[k] = v.strip('"')
+    except OSError:
+        pass
+    return vals.get("XKBLAYOUT", "us"), vals.get("XKBVARIANT", "")
+
+
+def user_exists(name):
+    import pwd
+    try:
+        pwd.getpwnam(name)
+        return True
+    except KeyError:
+        return False
+
+
+CSS = """
+.oobe-card { background-color: @theme_bg_color; border-radius: 12px; border: 1px solid alpha(@theme_fg_color, 0.12); }
+.oobe-list { border-radius: 8px; }
+.oobe-list row { padding: 0; }
+.oobe-hint { font-size: 12px; }
+.oobe-error { color: %(error)s; }
+""" % {"error": "@error_color"}
+
+
+class Oobe(Gtk.Window):
+    def __init__(self):
+        super().__init__(title="Kiwi OS")
+        self.state = load_progress()
+        self.state.setdefault("lang", LANG if LANG in dict((c, 1) for c, *_r in LANGUAGES) else "en_US.UTF-8")
+        layout = current_layout()
+        self.state.setdefault("layout", layout[0])
+        self.state.setdefault("variant", layout[1])
+        self.state.setdefault("timezone", self.default_zone())
+        self.state.setdefault("auto_updates", True)
+        self.page = PAGES.index(self.state.get("page", "language")) if self.state.get("page") in PAGES else 0
+        self.zones = timezones()
+
+        overlay = Gtk.Overlay()
+        self.add(overlay)
+        overlay.add(Backdrop(scrim=0.35))
+        self.card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, halign=Gtk.Align.CENTER,
+                            valign=Gtk.Align.CENTER)
+        self.card.get_style_context().add_class("oobe-card")
+        self.card.set_size_request(720, 560)
+        overlay.add_overlay(self.card)
+        self.build()
+
+    def default_zone(self):
+        for code, _n, _k, zone in LANGUAGES:
+            if code == self.state.get("lang"):
+                return zone
+        return "Etc/UTC"
+
+    # ------------------------------------------------------------------ layout
+    def build(self):
+        for c in self.card.get_children():
+            self.card.remove(c)
+        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.SLIDE_LEFT_RIGHT,
+                               transition_duration=180, vexpand=True)
+        for name in PAGES:
+            self.stack.add_named(getattr(self, "page_" + name)(), name)
+        self.card.pack_start(self.stack, True, True, 0)
+
+        foot = Gtk.Box(spacing=8, margin_start=40, margin_end=40, margin_top=12, margin_bottom=28)
+        self.back = Gtk.Button(label=t("Back"))
+        self.back.connect("clicked", lambda *_a: self.go(self.page - 1))
+        self.dots = Gtk.Box(spacing=6, halign=Gtk.Align.CENTER)
+        self.next = Gtk.Button(label=t("Next"))
+        self.next.get_style_context().add_class("suggested-action")
+        self.next.set_size_request(120, 36)
+        self.next.connect("clicked", lambda *_a: self.on_next())
+        foot.pack_start(self.back, False, False, 0)
+        foot.set_center_widget(self.dots)
+        foot.pack_end(self.next, False, False, 0)
+        self.foot = foot
+        self.card.pack_end(foot, False, False, 0)
+        self.card.show_all()
+        self.go(self.page, animate=False)
+
+    def frame(self, title, text, *widgets):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8,
+                      margin_start=56, margin_end=56, margin_top=44)
+        box.add(heading(title, "title-1"))
+        if text:
+            d = dim(text)
+            d.set_max_width_chars(70)
+            d.set_margin_bottom(14)
+            box.add(d)
+        for w in widgets:
+            box.add(w)
+        return box
+
+    def go(self, index, animate=True):
+        self.page = max(0, min(index, len(PAGES) - 1))
+        name = PAGES[self.page]
+        if not animate:
+            self.stack.set_transition_type(Gtk.StackTransitionType.NONE)
+        self.stack.set_visible_child_name(name)
+        self.stack.set_transition_type(Gtk.StackTransitionType.SLIDE_LEFT_RIGHT)
+        self.back.set_visible(0 < self.page < len(PAGES) - 1)
+        self.foot.set_visible(name != "finish")
+        self.next.set_label(t("Finish") if name == "updates" else t("Next"))
+        for c in self.dots.get_children():
+            self.dots.remove(c)
+        for i in range(len(PAGES) - 1):
+            dot = Gtk.Label(label="●" if i == self.page else "○")
+            dot.get_style_context().add_class("caption")
+            dot.get_style_context().add_class("accent" if i == self.page else "dim-label")
+            self.dots.add(dot)
+        self.dots.show_all()
+        focus = {"account": getattr(self, "e_fullname", None), "keyboard": getattr(self, "kbd_test", None),
+                 "timezone": getattr(self, "tz_search", None)}.get(name)
+        if focus:
+            GLib.idle_add(focus.grab_focus)
+        if name == "finish":
+            self.run_finish()
+
+    def on_next(self):
+        name = PAGES[self.page]
+        if name == "keyboard" and (self.state["layout"], self.state["variant"]) != current_layout():
+            self.apply_keyboard()
+            return
+        if name == "account" and not self.validate_account():
+            return
+        self.go(self.page + 1)
+
+    # ------------------------------------------------------------------ pages
+    def choice_list(self, items, active, on_select, height=260):
+        lb = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
+        lb.get_style_context().add_class("card")
+        lb.get_style_context().add_class("oobe-list")
+        selected = None
+        for key, label in items:
+            r = Gtk.ListBoxRow()
+            r.key = key
+            r.add(Gtk.Label(label=label, xalign=0, margin_start=14, margin_end=14, margin_top=9, margin_bottom=9))
+            lb.add(r)
+            if key == active:
+                selected = r
+        if selected:
+            lb.select_row(selected)
+        lb.connect("row-selected", lambda _l, r: r and on_select(r.key))
+        sw = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, min_content_height=height)
+        sw.add(lb)
+        if selected:
+            GLib.idle_add(lambda: (sw.get_vadjustment().set_value(
+                max(0, selected.get_allocation().y - height / 3)), False)[1])
+        return sw, lb
+
+    def page_language(self):
+        sw, _lb = self.choice_list([(c, n) for c, n, _k, _z in LANGUAGES], self.state["lang"],
+                                   self.set_language, height=110)
+        logo = "/usr/share/kiwi/kiwi-monogram-64.png"
+        img = Gtk.Image.new_from_file(logo)
+        img.set_halign(Gtk.Align.START)
+        img.set_margin_bottom(8)
+        box = self.frame(t("Welcome to Kiwi OS"), t("Let’s set up your computer. First, choose your language."), sw)
+        box.pack_start(img, False, False, 0)
+        box.reorder_child(img, 0)
+        return box
+
+    def set_language(self, code):
+        global LANG
+        if code == self.state["lang"]:
+            return
+        LANG = code
+        kiwi_common._lang = code
+        self.state["lang"] = code
+        for c, _n, kbd, zone in LANGUAGES:
+            if c == code:
+                if self.state["layout"] in ("us", "fr") and not self.state.get("variant"):
+                    self.state["layout"] = kbd
+                self.state["timezone"] = zone
+        save_progress(dict(self.state, page="language"))
+        GLib.idle_add(self.build)
+
+    def page_keyboard(self):
+        items = [(f"{l}:{v}", label) for l, v, label in LAYOUTS]
+        sw, _lb = self.choice_list(items, f"{self.state['layout']}:{self.state['variant']}", self.set_layout)
+        self.kbd_test = Gtk.Entry(placeholder_text=t("Type here to test"), margin_top=8)
+        self.kbd_note = dim("")
+        return self.frame(t("Keyboard layout"), t("Is this the right keyboard layout?"), sw, self.kbd_test,
+                          self.kbd_note)
+
+    def set_layout(self, key):
+        layout, variant = key.split(":")
+        self.state["layout"], self.state["variant"] = layout, variant
+
+    def apply_keyboard(self):
+        """The screen's keyboard layout is fixed when cage starts: save, apply, restart."""
+        self.kbd_note.set_text(t("Applying the keyboard layout…"))
+        self.next.set_sensitive(False)
+        r = subprocess.run(HELPER + ["keyboard", self.state["layout"], self.state["variant"]],
+                           capture_output=True, text=True)
+        if r.returncode != 0:
+            self.kbd_note.set_text(r.stderr.strip())
+            self.next.set_sensitive(True)
+            return
+        save_progress(dict(self.state, page="timezone"))
+        GLib.timeout_add(300, Gtk.main_quit)        # greetd starts the setup again with the new layout
+
+    def page_timezone(self):
+        self.tz_search = Gtk.SearchEntry(placeholder_text=t("Search for a city"))
+        self.tz_list = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
+        self.tz_list.get_style_context().add_class("card")
+        self.tz_list.get_style_context().add_class("oobe-list")
+        selected = None
+        for zone in self.zones:
+            r = Gtk.ListBoxRow()
+            r.key = zone
+            r.label = tz_label(zone)
+            r.add(Gtk.Label(label=r.label, xalign=0, margin_start=14, margin_end=14, margin_top=8, margin_bottom=8))
+            self.tz_list.add(r)
+            if zone == self.state["timezone"]:
+                selected = r
+        self.tz_list.set_filter_func(
+            lambda r: self.tz_search.get_text().lower().replace(" ", "") in
+            (r.label + r.key).lower().replace(" ", "").replace("_", ""))
+        self.tz_search.connect("search-changed", lambda *_a: self.tz_list.invalidate_filter())
+        self.tz_list.connect("row-selected", lambda _l, r: r and self.state.__setitem__("timezone", r.key))
+        sw = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, min_content_height=240)
+        sw.add(self.tz_list)
+        if selected:
+            self.tz_list.select_row(selected)
+            GLib.timeout_add(200, lambda: (sw.get_vadjustment().set_value(
+                max(0, selected.get_allocation().y - 90)), False)[1])
+        return self.frame(t("Time zone"), t("Choose where you are, to show the right time."), self.tz_search, sw)
+
+    def page_account(self):
+        grid = Gtk.Grid(column_spacing=16, row_spacing=10)
+        self.e_fullname = Gtk.Entry(text=self.state.get("fullname", ""), max_length=64, hexpand=True)
+        self.e_username = Gtk.Entry(text=self.state.get("username", ""), max_length=32)
+        self.e_password = Gtk.Entry(visibility=False, input_purpose=Gtk.InputPurpose.PASSWORD)
+        self.e_confirm = Gtk.Entry(visibility=False, input_purpose=Gtk.InputPurpose.PASSWORD)
+        self.e_hostname = Gtk.Entry(text=self.state.get("hostname", ""), max_length=63)
+        self.user_edited = bool(self.state.get("username"))
+        self.host_edited = bool(self.state.get("hostname"))
+        self.e_fullname.connect("changed", self.on_fullname)
+        self.e_username.connect("changed", self.on_username)
+        self.e_hostname.connect("changed", lambda *_a: setattr(self, "host_edited", self.e_hostname.has_focus()
+                                                               or self.host_edited))
+        for e in (self.e_fullname, self.e_username, self.e_password, self.e_confirm, self.e_hostname):
+            e.connect("activate", lambda *_a: self.on_next())
+        rows = [(t("Your name"), self.e_fullname), (t("User name"), self.e_username),
+                (t("Password"), self.e_password), (t("Confirm password"), self.e_confirm),
+                (t("Computer name"), self.e_hostname)]
+        for i, (label, entry) in enumerate(rows):
+            lbl = Gtk.Label(label=label, xalign=1)
+            lbl.get_style_context().add_class("dim-label")
+            grid.attach(lbl, 0, i, 1, 1)
+            grid.attach(entry, 1, i, 1, 1)
+        self.account_error = Gtk.Label(label="", xalign=0, wrap=True)
+        self.account_error.get_style_context().add_class("oobe-error")
+        hint = dim(t("Used to log in. Lowercase letters, digits, - and _."))
+        hint.get_style_context().add_class("oobe-hint")
+        top = Gtk.Box(spacing=16, margin_bottom=8)
+        self.avatar_box = Gtk.Box()
+        top.add(self.avatar_box)
+        top.add(dim(t("This account is an administrator: it can install apps and change settings.")))
+        self.refresh_avatar()
+        return self.frame(t("Who’s going to use this computer?"), None, top, grid, hint, self.account_error)
+
+    def refresh_avatar(self):
+        for c in self.avatar_box.get_children():
+            self.avatar_box.remove(c)
+        self.avatar_box.add(avatar(self.e_fullname.get_text() or "?", 56))
+        self.avatar_box.show_all()
+
+    def on_fullname(self, entry):
+        self.refresh_avatar()
+        if not self.user_edited:
+            self._setting_user = True
+            self.e_username.set_text(suggest_username(entry.get_text()))
+            self._setting_user = False
+        if not self.host_edited:
+            user = self.e_username.get_text()
+            self.e_hostname.set_text(f"{user}-pc" if user else "")
+
+    def on_username(self, entry):
+        if not getattr(self, "_setting_user", False):
+            self.user_edited = True
+        if not self.host_edited:
+            user = entry.get_text()
+            self.e_hostname.set_text(f"{user}-pc" if user else "")
+
+    def validate_account(self):
+        fullname = self.e_fullname.get_text().strip()
+        username = self.e_username.get_text().strip()
+        password = self.e_password.get_text()
+        hostname = self.e_hostname.get_text().strip() or "kiwi"
+        error = None
+        if not fullname or any(c in fullname for c in ":,"):
+            error, widget = t("Enter your name."), self.e_fullname
+        elif not re.match(r"^[a-z][a-z0-9_-]{0,31}$", username):
+            error, widget = t("The user name must start with a letter and use only lowercase letters, "
+                              "digits, - and _."), self.e_username
+        elif username in ("root", "admin") or user_exists(username):
+            error, widget = t("This user name is not available."), self.e_username
+        elif len(password) < 4:
+            error, widget = t("Choose a password of at least 4 characters."), self.e_password
+        elif password != self.e_confirm.get_text():
+            error, widget = t("The passwords do not match."), self.e_confirm
+        elif not re.match(r"^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$", hostname):
+            error, widget = t("The computer name can use letters, digits and -."), self.e_hostname
+        if error:
+            self.account_error.set_text(error)
+            widget.grab_focus()
+            return False
+        self.account_error.set_text("")
+        self.state.update(fullname=fullname, username=username, hostname=hostname)
+        self.password = password
+        return True
+
+    def page_updates(self):
+        sw = Gtk.Switch(active=self.state["auto_updates"], valign=Gtk.Align.CENTER)
+        sw.connect("notify::active", lambda s, *_a: self.state.__setitem__("auto_updates", s.get_active()))
+        row = Gtk.Box(spacing=16, margin_start=14, margin_end=14, margin_top=12, margin_bottom=12)
+        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        text.add(Gtk.Label(label=t("Install security updates automatically"), xalign=0))
+        sub = dim(t("Recommended. Updates are downloaded in the background and installed without "
+                    "interrupting you."))
+        sub.get_style_context().add_class("caption")
+        text.add(sub)
+        row.pack_start(text, True, True, 0)
+        row.pack_end(sw, False, False, 0)
+        lb = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+        lb.get_style_context().add_class("card")
+        lb.add(row)
+        note = dim(t("Kiwi OS does not collect any information about you or how you use your computer."))
+        note.set_margin_top(16)
+        return self.frame(t("Updates and privacy"), None, lb, note)
+
+    def page_finish(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14, valign=Gtk.Align.CENTER,
+                      halign=Gtk.Align.CENTER, vexpand=True)
+        self.spinner = Gtk.Spinner(active=True)
+        self.spinner.set_size_request(48, 48)
+        box.add(self.spinner)
+        self.finish_title = heading(t("Setting things up for you"), "title-1")
+        self.finish_title.set_halign(Gtk.Align.CENTER)
+        box.add(self.finish_title)
+        self.finish_text = dim(t("This takes a few seconds."))
+        self.finish_text.set_halign(Gtk.Align.CENTER)
+        self.finish_text.set_justify(Gtk.Justification.CENTER)
+        box.add(self.finish_text)
+        self.retry = Gtk.Button(label=t("Try Again"), halign=Gtk.Align.CENTER, no_show_all=True)
+        self.retry.connect("clicked", lambda *_a: self.go(PAGES.index("account")))
+        box.add(self.retry)
+        return box
+
+    # ------------------------------------------------------------------ finish
+    def run_finish(self):
+        cfg = {k: self.state.get(k) for k in ("fullname", "username", "hostname", "timezone", "lang",
+                                              "layout", "variant", "auto_updates")}
+        cfg["password"] = self.password
+
+        def work():
+            r = subprocess.run(HELPER + ["finish"], input=json.dumps(cfg), capture_output=True, text=True)
+            if r.returncode != 0:
+                GLib.idle_add(self.failed, r.stderr.strip() or "oobe-helper failed")
+                return
+            try:
+                ok, reason = kiwi_greetd.login(cfg["username"], cfg["password"], env={"LANG": cfg["lang"]})
+            except Exception as e:                             # noqa: BLE001
+                ok, reason = False, str(e)
+            if ok:
+                GLib.idle_add(Gtk.main_quit)
+            else:
+                # the account exists: fall back to the login screen
+                GLib.idle_add(Gtk.main_quit)
+        threading.Thread(target=work, daemon=True).start()
+
+    def failed(self, message):
+        self.spinner.stop()
+        self.finish_title.set_text(t("Something went wrong"))
+        self.finish_text.set_text(message)
+        self.retry.show()
+        return False
+
+
+def preseed():
+    """Automated tests: create the account from /etc/kiwi/oobe-preseed.json without questions."""
+    try:
+        with open(PRESEED) as f:
+            cfg = json.load(f)
+    except (OSError, ValueError):
+        return False
+    r = subprocess.run(HELPER + ["finish"], input=json.dumps(cfg), text=True)
+    if r.returncode == 0:
+        try:
+            kiwi_greetd.login(cfg["username"], cfg["password"], env={"LANG": cfg.get("lang", "en_US.UTF-8")})
+        except Exception:                                      # noqa: BLE001
+            pass
+    return True
+
+
+def main():
+    global LANG
+    if preseed():
+        return 0
+    state = load_progress()
+    if state.get("lang"):
+        LANG = state["lang"]
+    kiwi_common._lang = LANG
+    Gtk.init(sys.argv)
+    add_css(CSS)
+    win = Oobe()
+    win.connect("destroy", Gtk.main_quit)
+    win.show_all()
+    win.go(win.page, animate=False)
+    Gtk.main()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

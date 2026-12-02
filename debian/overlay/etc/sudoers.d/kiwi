@@ -1,0 +1,9 @@
+# Kiwi OS 2
+# The login screen account may start the installer (only works from the
+# installation disc) and create the first account (only before one exists).
+Defaults!/usr/libexec/kiwi/installer-session env_keep += "WAYLAND_DISPLAY XDG_RUNTIME_DIR LANG XKB_DEFAULT_LAYOUT XKB_DEFAULT_VARIANT WLR_RENDERER"
+_greetd ALL=(root) NOPASSWD: /usr/libexec/kiwi/installer-session, /usr/libexec/kiwi/oobe-helper
+
+# Administrators install and remove apps from Kiwi Store without a password
+# prompt (like a phone app store); the helper only accepts apps from the catalog.
+%sudo ALL=(root) NOPASSWD: /usr/libexec/kiwi/store-helper

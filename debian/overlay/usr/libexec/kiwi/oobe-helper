@@ -1,0 +1,150 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Kiwi OS first-start setup helper (runs as root through sudo).
+
+    oobe-helper keyboard LAYOUT [VARIANT]   set the system keyboard layout
+    oobe-helper finish < settings.json      create the account and finish the setup
+
+Only works until the setup is finished (/var/lib/kiwi/oobe-done exists).
+"""
+import grp
+import json
+import os
+import pwd
+import re
+import subprocess
+import sys
+
+DONE = "/var/lib/kiwi/oobe-done"
+NAME_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}$")
+HOST_RE = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
+XKB_RE = re.compile(r"^[a-z]{2,8}$")
+VARIANT_RE = re.compile(r"^[a-z0-9_-]{0,20}$")
+LANGS = {"en_US.UTF-8", "fr_FR.UTF-8"}
+GROUPS = ["sudo", "users", "audio", "video", "plugdev", "netdev", "lpadmin", "vboxsf"]
+RESERVED = {"root", "admin", "kiwi-greeter"}
+
+
+def fail(msg):
+    print(msg, file=sys.stderr)
+    sys.exit(1)
+
+
+def write(path, text, mode=0o644):
+    tmp = path + ".kiwi-tmp"
+    with open(tmp, "w") as f:
+        f.write(text)
+    os.chmod(tmp, mode)
+    os.replace(tmp, path)
+
+
+def set_keyboard(layout, variant):
+    if not XKB_RE.match(layout) or not VARIANT_RE.match(variant):
+        fail("invalid keyboard layout")
+    if not os.path.exists(f"/usr/share/X11/xkb/symbols/{layout}"):
+        fail("unknown keyboard layout")
+    write("/etc/default/keyboard",
+          f'XKBMODEL="pc105"\nXKBLAYOUT="{layout}"\nXKBVARIANT="{variant}"\nXKBOPTIONS=""\nBACKSPACE="guess"\n')
+
+
+def finish(cfg):
+    fullname = str(cfg.get("fullname", "")).strip()
+    username = str(cfg.get("username", ""))
+    password = str(cfg.get("password", ""))
+    hostname = str(cfg.get("hostname", "")).strip() or "kiwi"
+    timezone = str(cfg.get("timezone", "Etc/UTC"))
+    lang = str(cfg.get("lang", "en_US.UTF-8"))
+    layout = str(cfg.get("layout", "us"))
+    variant = str(cfg.get("variant", ""))
+    updates = bool(cfg.get("auto_updates", True))
+
+    # ---- validate everything before changing anything
+    if not NAME_RE.match(username) or username in RESERVED:
+        fail("invalid user name")
+    try:
+        pwd.getpwnam(username)
+        fail("this user name is already used")
+    except KeyError:
+        pass
+    if any(c in fullname for c in ":,\n\r") or len(fullname) > 64:
+        fail("invalid full name")
+    if not password or "\n" in password or len(password) > 256:
+        fail("invalid password")
+    if not HOST_RE.match(hostname):
+        fail("invalid computer name")
+    zone = os.path.realpath(os.path.join("/usr/share/zoneinfo", timezone))
+    if ".." in timezone or not zone.startswith("/usr/share/zoneinfo/") or not os.path.isfile(zone):
+        fail("invalid time zone")
+    if lang not in LANGS:
+        fail("invalid language")
+
+    # ---- system settings
+    set_keyboard(layout, variant)
+    write("/etc/default/locale", f"LANG={lang}\n")
+    os.makedirs("/etc", exist_ok=True)
+    if os.path.lexists("/etc/localtime"):
+        os.remove("/etc/localtime")
+    os.symlink(os.path.join("/usr/share/zoneinfo", timezone), "/etc/localtime")
+    write("/etc/timezone", timezone + "\n")
+    subprocess.run(["timedatectl", "set-timezone", timezone], capture_output=True)
+    write("/etc/hostname", hostname + "\n")
+    hosts = open("/etc/hosts").read()
+    hosts = re.sub(r"^127\.0\.1\.1\s.*$", f"127.0.1.1\t{hostname}", hosts, flags=re.M)
+    if f"127.0.1.1\t{hostname}" not in hosts:
+        hosts += f"127.0.1.1\t{hostname}\n"
+    write("/etc/hosts", hosts)
+    subprocess.run(["hostnamectl", "set-hostname", hostname], capture_output=True)
+    write("/etc/apt/apt.conf.d/20auto-upgrades",
+          'APT::Periodic::Update-Package-Lists "%d";\nAPT::Periodic::Unattended-Upgrade "%d";\n'
+          % (1 if updates else 0, 1 if updates else 0))
+
+    # ---- the account (an administrator, like the first account on Windows)
+    groups = [g for g in GROUPS if _group_exists(g)]
+    subprocess.run(["useradd", "--create-home", "--shell", "/bin/bash", "--comment", fullname or username,
+                    "--groups", ",".join(groups), username], check=True)
+    subprocess.run(["chpasswd"], input=f"{username}:{password}\n", text=True, check=True)
+    user = pwd.getpwnam(username)
+    home = user.pw_dir
+    files = {
+        ".config/kiwi/locale.conf": f"LANG={lang}\n",
+        ".config/labwc/environment": f"XKB_DEFAULT_LAYOUT={layout}\n"
+                                     + (f"XKB_DEFAULT_VARIANT={variant}\n" if variant else ""),
+    }
+    for rel, text in files.items():
+        path = os.path.join(home, rel)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        write(path, text)
+    subprocess.run(["chown", "-R", f"{user.pw_uid}:{user.pw_gid}", os.path.join(home, ".config")], check=True)
+
+    write(DONE, f"{username}\n")
+    for f in os.listdir("/var/lib/kiwi/oobe"):
+        os.remove(os.path.join("/var/lib/kiwi/oobe", f))
+    try:
+        os.remove("/etc/kiwi/oobe-preseed.json")
+    except FileNotFoundError:
+        pass
+
+
+def _group_exists(name):
+    try:
+        grp.getgrnam(name)
+        return True
+    except KeyError:
+        return False
+
+
+def main():
+    if os.geteuid() != 0:
+        fail("must run as root")
+    if os.path.exists(DONE):
+        fail("the first-start setup is already finished")
+    if len(sys.argv) >= 3 and sys.argv[1] == "keyboard":
+        set_keyboard(sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "")
+    elif len(sys.argv) == 2 and sys.argv[1] == "finish":
+        finish(json.loads(sys.stdin.read(65536)))
+    else:
+        fail(__doc__)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Kiwi OS
+Description=Kiwi OS logo and a thin progress line
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/kiwi
+ScriptFile=/usr/share/plymouth/themes/kiwi/kiwi.script

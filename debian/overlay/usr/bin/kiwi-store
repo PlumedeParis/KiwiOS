@@ -1,0 +1,475 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Kiwi Store: install and remove apps, and keep Kiwi OS up to date.
+
+Apps come from Debian (installed with apt) and from Flathub (installed with
+Flatpak). The work is done by /usr/libexec/kiwi/store-helper, which only
+accepts apps from /usr/share/kiwi/store/catalog.json.
+"""
+import grp
+import json
+import os
+import pwd
+import subprocess
+import sys
+import threading
+import time
+
+sys.path.insert(0, "/usr/lib/kiwi")
+from kiwi_common import (Gdk, GdkPixbuf, Gio, GLib, Gtk, _, confirm, dim, heading,  # noqa: E402
+                         is_french, message, run_app)
+
+STORE = "/usr/share/kiwi/store"
+HELPER = ["sudo", "-n", "/usr/libexec/kiwi/store-helper"]
+LAST_UPDATE = os.path.join(GLib.get_user_cache_dir(), "kiwi", "last-update")
+
+T = {
+    "Kiwi Store": "Kiwi Store", "Apps": "Applications", "Installed": "Installées", "Updates": "Mises à jour",
+    "Search apps": "Rechercher des applications", "Install": "Installer", "Open": "Ouvrir", "Remove": "Supprimer",
+    "Waiting…": "En attente…", "Downloading…": "Téléchargement…", "Installing…": "Installation…",
+    "Removing…": "Suppression…", "Checking for updates…": "Recherche des mises à jour…",
+    "Updating…": "Mise à jour…", "Needs 3D acceleration": "Nécessite l’accélération 3D",
+    "From Debian": "Depuis Debian", "From Flathub": "Depuis Flathub",
+    "No apps installed from Kiwi Store yet.": "Aucune application installée depuis Kiwi Store pour l’instant.",
+    "No apps match your search.": "Aucune application ne correspond à votre recherche.",
+    "Remove {name}?": "Supprimer {name} ?",
+    "The app is removed for every user of this computer. Your own files are kept.":
+        "L’application est supprimée pour tous les utilisateurs de cet ordinateur. Vos fichiers sont conservés.",
+    "Could not install {name}": "Impossible d’installer {name}",
+    "Could not remove {name}": "Impossible de supprimer {name}",
+    "Check your internet connection and try again.": "Vérifiez votre connexion internet et réessayez.",
+    "Only an administrator can install or remove apps.":
+        "Seul un administrateur peut installer ou supprimer des applications.",
+    "Keep Kiwi OS and your apps up to date": "Gardez Kiwi OS et vos applications à jour",
+    "Updates fix problems and security issues. Security updates are also installed automatically every day.":
+        "Les mises à jour corrigent des problèmes et des failles de sécurité. Les mises à jour de sécurité "
+        "s’installent aussi automatiquement chaque jour.",
+    "Install Updates": "Installer les mises à jour",
+    "Everything is up to date.": "Tout est à jour.",
+    "Last checked: {when}": "Dernière vérification : {when}",
+    "Never checked": "Jamais vérifié",
+    "Could not install the updates": "Impossible d’installer les mises à jour",
+    "Some games and 3D apps need 3D acceleration. In VirtualBox, turn on “Enable 3D Acceleration” in the virtual machine’s Display settings; they may still run slowly.":
+        "Certains jeux et applications 3D nécessitent l’accélération 3D. Dans VirtualBox, activez « Activer "
+        "l’accélération 3D » dans les paramètres d’affichage de la machine virtuelle ; ils peuvent "
+        "malgré tout être lents.",
+    "MB": "Mo", "GB": "Go",
+}
+
+
+def t(text, **kw):
+    s = T.get(text, text) if is_french() else text
+    return s.format(**kw) if kw else s
+
+
+def size_text(mb):
+    return f"{mb / 1000:.1f} {t('GB')}" if mb >= 1000 else f"{mb} {t('MB')}"
+
+
+def is_admin():
+    user = pwd.getpwuid(os.getuid()).pw_name
+    try:
+        return user in grp.getgrnam("sudo").gr_mem or os.getuid() == 0
+    except KeyError:
+        return False
+
+
+def installed_ids(apps):
+    """Ids of catalog apps that are installed."""
+    found = set()
+    debs = [a for a in apps if a["source"] == "debian"]
+    if debs:
+        r = subprocess.run(["dpkg-query", "-W", "-f=${Package} ${db:Status-Status}\n",
+                            *[a["packages"][0] for a in debs]], capture_output=True, text=True)
+        ok = {line.split()[0] for line in r.stdout.splitlines() if line.endswith(" installed")}
+        found |= {a["id"] for a in debs if a["packages"][0] in ok}
+    r = subprocess.run(["flatpak", "list", "--app", "--columns=application"], capture_output=True, text=True)
+    refs = set(r.stdout.split())
+    found |= {a["id"] for a in apps if a["source"] == "flathub" and a["ref"] in refs}
+    return found
+
+
+CSS = """
+.store-card { background-color: @theme_base_color; border: 1px solid alpha(@theme_fg_color, 0.10);
+              border-radius: 10px; padding: 14px; }
+.store-card:hover { border-color: alpha(@theme_fg_color, 0.22); }
+.store-name { font-weight: 600; font-size: 14px; }
+.store-meta { font-size: 12px; }
+.store-banner { background-color: alpha(@warning_color, 0.15); border-radius: 8px; padding: 10px 14px; }
+.store-hero { padding: 28px; }
+flowboxchild { padding: 0; background: transparent; }
+flowboxchild:selected { background: transparent; }
+"""
+
+
+class AppCard(Gtk.FlowBoxChild):
+    def __init__(self, store, app):
+        super().__init__()
+        self.store, self.app = store, app
+        self.name = (app.get("name_fr") if is_french() and app.get("name_fr") else app["name"])
+        self.summary = app["fr"] if is_french() else app["en"]
+        box = Gtk.Box(spacing=14)
+        box.get_style_context().add_class("store-card")
+        box.set_size_request(400, -1)
+        icon = Gtk.Image()
+        try:
+            pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(f"{STORE}/icons/{app['id']}.png", 56, 56, True)
+            icon.set_from_pixbuf(pb)
+        except GLib.Error:
+            icon.set_from_icon_name("application-x-executable", Gtk.IconSize.DIALOG)
+            icon.set_pixel_size(56)
+        icon.set_valign(Gtk.Align.START)
+        box.pack_start(icon, False, False, 0)
+
+        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        n = Gtk.Label(label=self.name, xalign=0)
+        n.get_style_context().add_class("store-name")
+        text.add(n)
+        s = dim(self.summary)
+        s.set_lines(2)
+        s.set_ellipsize(3)
+        s.set_max_width_chars(34)
+        text.add(s)
+        meta = (t("From Debian") if app["source"] == "debian" else t("From Flathub")) + "  ·  " + size_text(app["size"])
+        if app.get("needs_3d"):
+            meta += "  ·  " + t("Needs 3D acceleration")
+        m = dim(meta)
+        m.get_style_context().add_class("store-meta")
+        text.add(m)
+        self.status = dim("")
+        self.status.get_style_context().add_class("store-meta")
+        self.progress = Gtk.ProgressBar(no_show_all=True, margin_top=4)
+        text.add(self.progress)
+        text.add(self.status)
+        box.pack_start(text, True, True, 0)
+
+        self.buttons = Gtk.Box(spacing=6, valign=Gtk.Align.CENTER)
+        self.install_btn = Gtk.Button(label=t("Install"))
+        self.install_btn.get_style_context().add_class("suggested-action")
+        self.install_btn.connect("clicked", lambda *_a: store.queue("install", self))
+        self.open_btn = Gtk.Button(label=t("Open"))
+        self.open_btn.connect("clicked", lambda *_a: store.open_app(app))
+        self.remove_btn = Gtk.Button.new_from_icon_name("user-trash-symbolic", Gtk.IconSize.BUTTON)
+        self.remove_btn.set_tooltip_text(t("Remove"))
+        self.remove_btn.connect("clicked", lambda *_a: store.ask_remove(self))
+        for b in (self.install_btn, self.open_btn, self.remove_btn):
+            b.set_no_show_all(True)
+            self.buttons.add(b)
+        box.pack_end(self.buttons, False, False, 0)
+        self.add(box)
+        self.busy = False
+
+    def matches(self, query):
+        q = query.lower().strip()
+        return not q or q in self.name.lower() or q in self.summary.lower() or q in self.app["id"]
+
+    def refresh(self, installed):
+        self.installed = installed
+        admin = self.store.admin
+        self.install_btn.set_visible(not self.busy and not installed)
+        self.install_btn.set_sensitive(admin)
+        self.open_btn.set_visible(not self.busy and installed)
+        self.remove_btn.set_visible(not self.busy and installed)
+        self.remove_btn.set_sensitive(admin)
+        self.progress.set_visible(self.busy)
+        if not self.busy:
+            self.status.set_text("")
+
+
+class Store(Gtk.ApplicationWindow):
+    def __init__(self, app, _files):
+        super().__init__(application=app, title=t("Kiwi Store"))
+        self.set_default_size(980, 700)
+        self.set_icon_name("kiwi-store")
+        with open(f"{STORE}/catalog.json") as f:
+            self.catalog = json.load(f)
+        self.admin = is_admin()
+        self.jobs = []
+        self.running = None
+
+        hb = Gtk.HeaderBar(show_close_button=True)
+        self.set_titlebar(hb)
+        self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=120)
+        hb.set_custom_title(Gtk.StackSwitcher(stack=self.stack))
+        self.search = Gtk.SearchEntry(placeholder_text=t("Search apps"), width_chars=22)
+        self.search.connect("search-changed", lambda *_a: self.apply_filter())
+        hb.pack_end(self.search)
+
+        self.cards = {}
+        self.stack.add_titled(self.page_apps(), "apps", t("Apps"))
+        self.stack.add_titled(self.page_installed(), "installed", t("Installed"))
+        self.stack.add_titled(self.page_updates(), "updates", t("Updates"))
+        self.stack.connect("notify::visible-child-name", lambda *_a: self.on_page())
+        self.add(self.stack)
+        self.connect("key-press-event", self.on_key)
+
+    def after_show(self):
+        self.refresh_state()
+
+    def on_key(self, _w, event):
+        if self.stack.get_visible_child_name() == "apps" and event.string and event.string.isprintable() \
+                and not self.search.has_focus():
+            self.search.grab_focus_without_selecting()
+            self.search.set_text(self.search.get_text() + event.string)
+            self.search.set_position(-1)
+            return True
+        return False
+
+    def on_page(self):
+        self.search.set_visible(self.stack.get_visible_child_name() == "apps")
+        if self.stack.get_visible_child_name() == "installed":
+            self.refresh_installed()
+
+    # ---------------------------------------------------------------- pages
+    def page_apps(self):
+        sw = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_start=28, margin_end=28,
+                      margin_top=20, margin_bottom=28)
+        if not self.admin:
+            banner = dim(t("Only an administrator can install or remove apps."))
+            banner.get_style_context().add_class("store-banner")
+            col.add(banner)
+        self.sections = []
+        for cat in self.catalog["categories"]:
+            apps = [a for a in self.catalog["apps"] if a["category"] == cat["id"]]
+            if not apps:
+                continue
+            title = heading(cat["fr"] if is_french() else cat["en"], "title-2")
+            title.set_margin_top(14)
+            flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, column_spacing=12, row_spacing=12,
+                               min_children_per_line=1, max_children_per_line=3, homogeneous=True)
+            for a in apps:
+                card = AppCard(self, a)
+                self.cards[a["id"]] = card
+                flow.add(card)
+            flow.set_filter_func(lambda c: c.matches(self.search.get_text()))
+            col.add(title)
+            col.add(flow)
+            self.sections.append((title, flow, apps))
+        self.no_match = dim(t("No apps match your search."))
+        self.no_match.set_no_show_all(True)
+        col.add(self.no_match)
+        note = dim(t("Some games and 3D apps need 3D acceleration. In VirtualBox, turn on “Enable 3D "
+                     "Acceleration” in the virtual machine’s Display settings; they may still run slowly."))
+        note.get_style_context().add_class("caption")
+        note.set_margin_top(20)
+        col.add(note)
+        sw.add(col)
+        return sw
+
+    def apply_filter(self):
+        q = self.search.get_text()
+        any_shown = False
+        for title, flow, apps in self.sections:
+            shown = any(self.cards[a["id"]].matches(q) for a in apps)
+            title.set_visible(shown)
+            flow.set_visible(shown)
+            flow.invalidate_filter()
+            any_shown |= shown
+        self.no_match.set_visible(not any_shown)
+
+    def page_installed(self):
+        sw = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        self.installed_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_start=28,
+                                     margin_end=28, margin_top=20, margin_bottom=28)
+        sw.add(self.installed_box)
+        return sw
+
+    def refresh_installed(self):
+        for c in self.installed_box.get_children():
+            self.installed_box.remove(c)
+        ids = [a["id"] for a in self.catalog["apps"] if getattr(self.cards[a["id"]], "installed", False)]
+        if not ids:
+            self.installed_box.add(dim(t("No apps installed from Kiwi Store yet.")))
+        else:
+            self.installed_box.add(heading(t("Installed"), "title-2"))
+            lb = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+            lb.get_style_context().add_class("card")
+            for i in ids:
+                card = self.cards[i]
+                row = Gtk.Box(spacing=12, margin_start=12, margin_end=12, margin_top=8, margin_bottom=8)
+                try:
+                    pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(f"{STORE}/icons/{i}.png", 32, 32, True)
+                    row.add(Gtk.Image.new_from_pixbuf(pb))
+                except GLib.Error:
+                    pass
+                row.pack_start(Gtk.Label(label=card.name, xalign=0), True, True, 0)
+                b = Gtk.Button(label=t("Open"))
+                b.connect("clicked", lambda _b, a=card.app: self.open_app(a))
+                r = Gtk.Button(label=t("Remove"), sensitive=self.admin)
+                r.connect("clicked", lambda _b, c=card: self.ask_remove(c))
+                row.pack_end(r, False, False, 0)
+                row.pack_end(b, False, False, 0)
+                lb.add(row)
+            self.installed_box.add(lb)
+        self.installed_box.show_all()
+
+    def page_updates(self):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, halign=Gtk.Align.CENTER,
+                      valign=Gtk.Align.CENTER)
+        box.get_style_context().add_class("store-hero")
+        img = Gtk.Image.new_from_icon_name("software-update-available-symbolic", Gtk.IconSize.DIALOG)
+        img.set_pixel_size(64)
+        img.get_style_context().add_class("dim-label")
+        box.add(img)
+        title = heading(t("Keep Kiwi OS and your apps up to date"), "title-2")
+        title.set_halign(Gtk.Align.CENTER)
+        box.add(title)
+        text = dim(t("Updates fix problems and security issues. Security updates are also installed "
+                     "automatically every day."))
+        text.set_justify(Gtk.Justification.CENTER)
+        text.set_max_width_chars(60)
+        box.add(text)
+        self.update_btn = Gtk.Button(label=t("Install Updates"), halign=Gtk.Align.CENTER, margin_top=12,
+                                     sensitive=self.admin)
+        self.update_btn.get_style_context().add_class("suggested-action")
+        self.update_btn.connect("clicked", lambda *_a: self.queue("update", None))
+        box.add(self.update_btn)
+        self.update_bar = Gtk.ProgressBar(no_show_all=True, margin_top=8)
+        self.update_bar.set_size_request(320, -1)
+        box.add(self.update_bar)
+        self.update_status = dim("")
+        self.update_status.set_halign(Gtk.Align.CENTER)
+        box.add(self.update_status)
+        self.show_last_update()
+        return box
+
+    def show_last_update(self):
+        try:
+            when = time.strftime("%d/%m/%Y %H:%M" if is_french() else "%Y-%m-%d %H:%M",
+                                 time.localtime(os.path.getmtime(LAST_UPDATE)))
+            self.update_status.set_text(t("Last checked: {when}", when=when))
+        except OSError:
+            self.update_status.set_text(t("Never checked"))
+
+    # ---------------------------------------------------------------- state
+    def refresh_state(self):
+        def work():
+            ids = installed_ids(self.catalog["apps"])
+            GLib.idle_add(self.apply_state, ids)
+        threading.Thread(target=work, daemon=True).start()
+
+    def apply_state(self, ids):
+        for app_id, card in self.cards.items():
+            card.refresh(app_id in ids)
+        if self.stack.get_visible_child_name() == "installed":
+            self.refresh_installed()
+        return False
+
+    # ---------------------------------------------------------------- actions
+    def open_app(self, app):
+        info = Gio.DesktopAppInfo.new(app["desktop"] + ".desktop")
+        try:
+            if info:
+                info.launch([], None)
+                return
+        except GLib.Error:
+            pass
+        if app["source"] == "flathub":
+            subprocess.Popen(["flatpak", "run", app["ref"]], start_new_session=True)
+
+    def ask_remove(self, card):
+        if confirm(self, t("Remove {name}?", name=card.name),
+                   t("The app is removed for every user of this computer. Your own files are kept."),
+                   t("Remove"), destructive=True):
+            self.queue("remove", card)
+
+    def queue(self, action, card):
+        if card:
+            card.busy = True
+            card.refresh(getattr(card, "installed", False))
+            card.progress.set_fraction(0)
+            card.status.set_text(t("Waiting…"))
+        else:
+            self.update_btn.set_sensitive(False)
+            self.update_bar.show()
+            self.update_bar.set_fraction(0)
+            self.update_status.set_text(t("Waiting…"))
+        self.jobs.append((action, card))
+        if not self.running:
+            self.next_job()
+
+    def next_job(self):
+        if not self.jobs:
+            self.running = None
+            self.refresh_state()
+            return
+        self.running = self.jobs.pop(0)
+        action, card = self.running
+        args = [action, card.app["id"]] if card else [action]
+
+        def work():
+            proc = subprocess.Popen(HELPER + args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            error = None
+            for line in proc.stdout:
+                kind, _, value = line.strip().partition(" ")
+                if kind in ("PROGRESS", "STATUS"):
+                    GLib.idle_add(self.on_message, card, action, kind, value)
+                elif kind == "ERROR":
+                    error = value
+                elif line.strip():
+                    error = error or line.strip()
+            code = proc.wait()
+            GLib.idle_add(self.on_job_done, card, action, code == 0, error)
+        threading.Thread(target=work, daemon=True).start()
+        if card:
+            self.pulse(card)
+
+    def pulse(self, card):
+        """Animate the progress bar until the helper reports real progress."""
+        def step():
+            if not card.busy:
+                return False
+            if card.progress.get_fraction() == 0:
+                card.progress.pulse()
+            return True
+        GLib.timeout_add(150, step)
+
+    def on_message(self, card, action, kind, value):
+        labels = {"download": t("Downloading…"), "install": t("Installing…"), "remove": t("Removing…"),
+                  "refresh": t("Checking for updates…"), "update": t("Updating…")}
+        bar = card.progress if card else self.update_bar
+        status = card.status if card else self.update_status
+        if kind == "PROGRESS":
+            try:
+                pct = max(0, min(100, int(float(value))))
+            except ValueError:
+                return False
+            if pct > 0:
+                bar.set_fraction(pct / 100)
+                if card:
+                    status.set_text(f"{labels.get(card.stage, '')}  {pct} %" if is_french()
+                                    else f"{labels.get(card.stage, '')}  {pct}%")
+        else:
+            if card:
+                card.stage = value
+            status.set_text(labels.get(value, ""))
+        return False
+
+    def on_job_done(self, card, action, ok, error):
+        if card:
+            card.busy = False
+            card.stage = None
+            if not ok:
+                title = t("Could not install {name}" if action == "install" else "Could not remove {name}",
+                          name=card.name)
+                detail = t("Check your internet connection and try again.") \
+                    if error and ("network" in error.lower() or "resolve" in error.lower()) else (error or "")
+                message(self, title, detail)
+        else:
+            self.update_bar.hide()
+            self.update_btn.set_sensitive(self.admin)
+            if ok:
+                os.makedirs(os.path.dirname(LAST_UPDATE), exist_ok=True)
+                open(LAST_UPDATE, "w").close()
+                self.show_last_update()
+                self.update_status.set_text(t("Everything is up to date.") + "  " + self.update_status.get_text())
+            else:
+                self.update_status.set_text("")
+                message(self, t("Could not install the updates"), error or "")
+        self.next_job()
+        return False
+
+
+if __name__ == "__main__":
+    sys.exit(run_app(Store, "org.kiwios.Store", CSS))

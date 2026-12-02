@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Private Browsing
+Name[fr]=Navigation privée
+Comment=Browse without saving history, cookies or passwords
+Comment[fr]=Naviguer sans enregistrer l’historique, les cookies ni les mots de passe
+Exec=firefox-esr --private-window %u
+Icon=kiwi-browser-private
+Terminal=false
+Categories=Network;WebBrowser;
+StartupWMClass=firefox-esr

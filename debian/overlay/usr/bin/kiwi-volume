@@ -1,0 +1,40 @@
+#!/bin/sh
+#
+# kiwi-volume - output volume control for the panel and the keyboard (PipeWire).
+#
+#   kiwi-volume status          JSON for the Waybar module (empty without a sound card)
+#   kiwi-volume up|down|mute    change the volume and refresh the panel
+#   kiwi-volume get             print the volume in percent ("muted" when muted)
+#   kiwi-volume set <0-100>
+#
+[ -r /usr/share/kiwi/theme/icons.sh ] && . /usr/share/kiwi/theme/icons.sh
+SINK=@DEFAULT_AUDIO_SINK@
+
+read_state() {
+	line=$(wpctl get-volume "$SINK" 2>/dev/null) || return 1
+	vol=$(echo "$line" | awk '{printf "%d", $2 * 100 + 0.5}')
+	case "$line" in *MUTED*) muted=1 ;; *) muted=0 ;; esac
+}
+
+refresh() { pkill -RTMIN+8 -x waybar 2>/dev/null; }
+
+case "$1" in
+	status)
+		read_state || exit 0
+		if [ "$muted" = 1 ] || [ "$vol" -eq 0 ]; then
+			icon="$KIWI_ICON_VOLUME_X"; class=muted; tip="Sound off"
+		elif [ "$vol" -lt 50 ]; then
+			icon="$KIWI_ICON_VOLUME_1"; class=low; tip="Volume $vol%"
+		else
+			icon="$KIWI_ICON_VOLUME_2"; class=high; tip="Volume $vol%"
+		fi
+		case "${LANG:-en}" in fr*) [ "$class" = muted ] && tip="Son coupé" || tip="Volume $vol %" ;; esac
+		printf '{"text": "%s", "tooltip": "%s", "class": "%s", "percentage": %s}\n' "$icon" "$tip" "$class" "$vol"
+		;;
+	up)   wpctl set-mute "$SINK" 0; wpctl set-volume -l 1.0 "$SINK" 5%+; refresh; kiwi-sound play volume & ;;
+	down) wpctl set-mute "$SINK" 0; wpctl set-volume "$SINK" 5%-; refresh; kiwi-sound play volume & ;;
+	mute) wpctl set-mute "$SINK" toggle; refresh ;;
+	set)  wpctl set-mute "$SINK" 0; wpctl set-volume -l 1.0 "$SINK" "${2:-50}%"; refresh ;;
+	get)  read_state || exit 1; [ "$muted" = 1 ] && echo muted || echo "$vol" ;;
+	*) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac

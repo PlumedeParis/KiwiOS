@@ -1,0 +1,3 @@
+# Kiwi OS lock screen: check the user's own password.
+@include common-auth
+account required pam_permit.so

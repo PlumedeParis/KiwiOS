@@ -1,0 +1,187 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Kiwi Store helper (runs as root through sudo; only for administrators).
+
+    store-helper install APP_ID     install an app from the catalog
+    store-helper remove APP_ID      remove it
+    store-helper update             install all updates (Kiwi OS and apps)
+
+Only apps listed in /usr/share/kiwi/store/catalog.json can be installed or
+removed. Progress is reported on stdout, one message per line:
+    PROGRESS <0-100>
+    STATUS <download|install|remove|update|refresh>
+    ERROR <message>
+"""
+import fcntl
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+CATALOG = "/usr/share/kiwi/store/catalog.json"
+LOCK = "/run/kiwi-store.lock"
+APT_LISTS = "/var/lib/apt/lists"
+ENV = dict(os.environ, DEBIAN_FRONTEND="noninteractive", LANG="C.UTF-8", LC_ALL="C.UTF-8",
+           PATH="/usr/sbin:/usr/bin:/sbin:/bin")
+APT_OPTS = ["-y", "-q", "-o", "DPkg::Lock::Timeout=300", "-o", "Dpkg::Use-Pty=0",
+            "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"]
+
+
+def say(*parts):
+    print(*parts, flush=True)
+
+
+def fail(msg, code=1):
+    say("ERROR", msg)
+    sys.exit(code)
+
+
+def find_app(app_id):
+    if not re.match(r"^[a-z0-9-]{1,40}$", app_id):
+        fail("invalid app id")
+    with open(CATALOG) as f:
+        for app in json.load(f)["apps"]:
+            if app["id"] == app_id:
+                return app
+    fail("this app is not in the catalog")
+
+
+# ----------------------------------------------------------------------- apt
+def apt_lists_fresh(max_age=6 * 3600):
+    try:
+        newest = max((os.path.getmtime(os.path.join(APT_LISTS, f))
+                      for f in os.listdir(APT_LISTS) if f.endswith("_Packages")), default=0)
+    except OSError:
+        return False
+    return time.time() - newest < max_age
+
+
+def apt_update(force=False, start=0, end=0):
+    if not force and apt_lists_fresh():
+        return
+    say("STATUS", "refresh")
+    say("PROGRESS", start)
+    r = subprocess.run(["apt-get", "update", "-q", "-o", "DPkg::Lock::Timeout=300"],
+                       env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    if r.returncode != 0:
+        fail("network: " + (r.stderr.strip().splitlines() or ["apt-get update failed"])[-1])
+    say("PROGRESS", end)
+
+
+def apt_run(args, start, end):
+    """apt-get with machine-readable progress on a separate pipe, scaled to start..end."""
+    read_fd, write_fd = os.pipe()
+    proc = subprocess.Popen(["apt-get", *APT_OPTS, "-o", f"APT::Status-Fd={write_fd}", *args],
+                            env=ENV, pass_fds=(write_fd,), stdout=subprocess.DEVNULL,
+                            stderr=subprocess.PIPE, text=True)
+    os.close(write_fd)
+    last = -1
+    with os.fdopen(read_fd) as status:
+        for line in status:
+            parts = line.split(":", 3)
+            if len(parts) < 3:
+                continue
+            try:
+                pct = float(parts[2])
+            except ValueError:
+                continue
+            if parts[0] == "dlstatus":
+                say("STATUS", "download")
+                value = start + (end - start) * 0.5 * pct / 100
+            elif parts[0] == "pmstatus":
+                say("STATUS", "install" if "remov" not in parts[3].lower() else "remove")
+                value = start + (end - start) * (0.5 + 0.5 * pct / 100)
+            else:
+                continue
+            if int(value) != last:
+                last = int(value)
+                say("PROGRESS", last)
+    err = proc.stderr.read()
+    if proc.wait() != 0:
+        lines = [l for l in err.strip().splitlines() if l.startswith("E:")] or err.strip().splitlines()
+        fail(lines[-1] if lines else "apt-get failed")
+
+
+# ----------------------------------------------------------------------- flatpak
+def flatpak_run(args, start, end):
+    proc = subprocess.Popen(["flatpak", *args], env=ENV, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                            text=True, bufsize=1)
+    last = -1
+    tail = []
+    buf = ""
+    while True:
+        ch = proc.stdout.read(1)
+        if not ch:
+            break
+        if ch not in "\r\n":
+            buf += ch
+            continue
+        line, buf = buf.strip(), ""
+        if not line:
+            continue
+        tail = (tail + [line])[-5:]
+        m = re.search(r"(\d{1,3})%", line)
+        if m:
+            value = start + (end - start) * min(int(m.group(1)), 100) / 100
+            if int(value) != last:
+                last = int(value)
+                say("STATUS", "download")
+                say("PROGRESS", last)
+    if proc.wait() != 0:
+        fail(" ".join(tail[-2:]) or "flatpak failed")
+
+
+# ----------------------------------------------------------------------- commands
+def install(app):
+    if app["source"] == "debian":
+        apt_update(start=0, end=10)
+        apt_run(["install", *app["packages"]], 10, 100)
+    else:
+        say("STATUS", "download")
+        say("PROGRESS", 0)
+        flatpak_run(["install", "--system", "--noninteractive", "-y", "flathub", app["ref"]], 0, 100)
+    say("PROGRESS", 100)
+
+
+def remove(app):
+    say("STATUS", "remove")
+    say("PROGRESS", 0)
+    if app["source"] == "debian":
+        apt_run(["purge", *app["packages"]], 0, 70)
+        apt_run(["autoremove", "--purge"], 70, 100)
+    else:
+        flatpak_run(["uninstall", "--system", "--noninteractive", "-y", app["ref"]], 0, 80)
+        subprocess.run(["flatpak", "uninstall", "--system", "--unused", "--noninteractive", "-y"],
+                       env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    say("PROGRESS", 100)
+
+
+def update():
+    say("STATUS", "update")
+    apt_update(force=True, start=0, end=10)
+    apt_run(["full-upgrade"], 10, 70)
+    apt_run(["autoremove", "--purge"], 70, 75)
+    if subprocess.run(["flatpak", "list", "--system", "--app", "--columns=application"],
+                      capture_output=True, text=True).stdout.strip():
+        flatpak_run(["update", "--system", "--noninteractive", "-y"], 75, 100)
+    say("PROGRESS", 100)
+
+
+def main():
+    if os.geteuid() != 0:
+        fail("must run as root")
+    lock = open(LOCK, "w")
+    fcntl.flock(lock, fcntl.LOCK_EX)            # one operation at a time
+    if len(sys.argv) == 3 and sys.argv[1] in ("install", "remove"):
+        app = find_app(sys.argv[2])
+        install(app) if sys.argv[1] == "install" else remove(app)
+    elif len(sys.argv) == 2 and sys.argv[1] == "update":
+        update()
+    else:
+        fail("usage: store-helper install|remove APP_ID, store-helper update", 2)
+
+
+if __name__ == "__main__":
+    main()

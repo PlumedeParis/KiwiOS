@@ -1,0 +1,8 @@
+# Kiwi OS: greetd starts the installer (installation disc), the first-start
+# setup (account creation) or the login screen, see /usr/libexec/kiwi/greeter-session.
+[terminal]
+vt = 1
+
+[default_session]
+command = "/usr/libexec/kiwi/greeter-session"
+user = "_greetd"

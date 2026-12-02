@@ -1,0 +1,42 @@
+#!/bin/sh
+#
+# kiwi-session - start the Kiwi OS desktop (labwc) for the user who just logged in.
+# Started by greetd (login screen) inside a logind session.
+#
+export XDG_SESSION_TYPE=wayland
+export XDG_CURRENT_DESKTOP=labwc:wlroots
+export XDG_SESSION_DESKTOP=labwc
+export GDK_BACKEND=wayland,x11
+export QT_QPA_PLATFORM="wayland;xcb"
+export MOZ_ENABLE_WAYLAND=1
+export _JAVA_AWT_WM_NONREPARENTING=1
+export XCURSOR_THEME=Adwaita XCURSOR_SIZE=24
+export NO_AT_BRIDGE=1
+export PATH="$HOME/.local/bin:$PATH"
+# apps installed from Flathub
+export XDG_DATA_DIRS="$HOME/.local/share/flatpak/exports/share:/var/lib/flatpak/exports/share:/usr/local/share:/usr/share"
+
+# Software rendering works on every virtual graphics card (VirtualBox,
+# QEMU, VMware) and is fast enough for a 2D desktop. Create
+# /etc/kiwi/hardware-graphics to use the GPU instead.
+[ -e /etc/kiwi/hardware-graphics ] || export WLR_RENDERER=pixman
+grep -qw nomodeset /proc/cmdline && export WLR_NO_HARDWARE_CURSORS=1
+
+# language: system default, then the user's choice
+LANG=en_US.UTF-8
+[ -r /etc/default/locale ] && . /etc/default/locale
+[ -r "$HOME/.config/kiwi/locale.conf" ] && . "$HOME/.config/kiwi/locale.conf"
+export LANG LANGUAGE="${LANG%%_*}"
+
+# keyboard: the user's choice, else the system layout
+mkdir -p "$HOME/.config/labwc" "$HOME/.cache"
+if [ ! -e "$HOME/.config/labwc/environment" ]; then
+	XKBLAYOUT=us XKBVARIANT=
+	[ -r /etc/default/keyboard ] && . /etc/default/keyboard
+	{ echo "XKB_DEFAULT_LAYOUT=$XKBLAYOUT"; [ -n "$XKBVARIANT" ] && echo "XKB_DEFAULT_VARIANT=$XKBVARIANT"; } \
+		> "$HOME/.config/labwc/environment"
+fi
+
+xdg-user-dirs-update >/dev/null 2>&1
+kiwi-appearance --init
+exec labwc >"$HOME/.cache/labwc.log" 2>&1

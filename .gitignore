@@ -9,3 +9,4 @@
 *.vdi
 __pycache__/
 *.pyc
+/build-debian/

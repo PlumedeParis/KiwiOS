@@ -1,0 +1,8 @@
+#!/bin/sh
+# Runs the installer as root inside the greeter's cage (installation disc only).
+[ -d /run/live/medium ] || { echo "not running from the installation disc" >&2; exit 1; }
+export HOME=/root NO_AT_BRIDGE=1 GTK_A11Y=none GDK_BACKEND=wayland
+if grep -qw kiwi.autoinstall /proc/cmdline; then
+	exec /usr/bin/kiwi-installer --auto
+fi
+exec /usr/bin/kiwi-installer

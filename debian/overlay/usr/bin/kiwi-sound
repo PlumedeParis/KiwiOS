@@ -1,0 +1,29 @@
+#!/bin/sh
+#
+# kiwi-sound - play a Kiwi OS system sound.
+#
+#   kiwi-sound play startup|login|alert|volume
+#   kiwi-sound enable|disable        turn system sounds on or off
+#   kiwi-sound status                print "on" or "off"
+#
+CONF="${XDG_CONFIG_HOME:-$HOME/.config}/kiwi/sound.conf"
+KIWI_SOUNDS=on
+[ -r "$CONF" ] && . "$CONF"
+
+save() {
+	mkdir -p "${CONF%/*}"
+	echo "KIWI_SOUNDS=$KIWI_SOUNDS" > "$CONF"
+}
+
+case "$1" in
+	play)
+		[ "$KIWI_SOUNDS" = on ] || exit 0
+		f="/usr/share/sounds/kiwi/$2.wav"
+		[ -r "$f" ] || exit 0
+		wpctl get-volume @DEFAULT_AUDIO_SINK@ 2>/dev/null | grep -q MUTED && exit 0
+		exec pw-play --volume 0.6 "$f" >/dev/null 2>&1 ;;
+	enable)  KIWI_SOUNDS=on; save ;;
+	disable) KIWI_SOUNDS=off; save ;;
+	status)  echo "$KIWI_SOUNDS" ;;
+	*) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac

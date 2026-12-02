@@ -1,0 +1,12 @@
+#!/bin/sh
+# Power menu.
+lock=$(kiwi-l10n "Lock"); logout=$(kiwi-l10n "Log out")
+restart=$(kiwi-l10n "Restart"); shutdown=$(kiwi-l10n "Shut down")
+choice=$(printf '%s\n%s\n%s\n%s\n' "$lock" "$logout" "$restart" "$shutdown" | \
+	fuzzel --dmenu --prompt "$(kiwi-l10n Power)   " --lines 4 --width 24) || exit 0
+case "$choice" in
+	"$lock") exec kiwi-lock ;;
+	"$logout") exec labwc --exit ;;
+	"$restart") exec systemctl reboot ;;
+	"$shutdown") exec systemctl poweroff ;;
+esac

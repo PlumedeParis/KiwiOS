@@ -1,0 +1,7 @@
+#!/bin/sh
+# kiwi-browser [--private] [URL] - open Firefox (a private window with --private).
+if [ "$1" = --private ]; then
+	shift
+	exec firefox-esr --private-window "$@"
+fi
+exec firefox-esr "$@"

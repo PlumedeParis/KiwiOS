@@ -21,6 +21,7 @@ import sys
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 EXT = os.path.join(ROOT, "buildroot-external")
 OVL = os.path.join(EXT, "overlay")
+FULL = os.path.join(ROOT, "debian", "overlay")      # Kiwi OS 2 (Debian edition)
 T = json.load(open(os.path.join(ROOT, "design", "tokens.json")))
 PAL = T["palette"]
 TYPE = T["typography"]
@@ -319,6 +320,10 @@ osd.window-switcher.style-classic.item.active.bg.color: {r['hover']}
 
 # --------------------------------------------------------------------- waybar
 PINNED = ["org.kiwios.Files", "netsurf-gtk3", "foot", "org.kiwios.TextEditor", "org.kiwios.Settings"]
+PINNED_FULL = ["org.kiwios.Files", "firefox-esr", "org.kiwios.Store", "foot", "org.kiwios.Settings"]
+PIN_KEYS = {"org.kiwios.Files": "files", "netsurf-gtk3": "browser", "firefox-esr": "browser",
+            "org.kiwios.Store": "store", "foot": "terminal", "org.kiwios.TextEditor": "editor",
+            "org.kiwios.Settings": "settings"}
 
 
 def waybar_css(v):
@@ -386,11 +391,10 @@ tooltip label {{ color: {r['fg']}; }}
 """
 
 
-def waybar_config():
+def waybar_config(pinned=PINNED):
     pins = {}
-    for app in PINNED:
-        key = "image#pin-" + {"org.kiwios.Files": "files", "netsurf-gtk3": "browser", "foot": "terminal",
-                              "org.kiwios.TextEditor": "editor", "org.kiwios.Settings": "settings"}[app]
+    for app in pinned:
+        key = "image#pin-" + PIN_KEYS[app]
         # image modules read "interval" as an integer: leave it out (= refresh once)
         pins[key] = {"exec": f"kiwi-pin icon {app}", "size": 24,
                      "on-click": f"kiwi-pin run {app}"}
@@ -546,6 +550,63 @@ p {{ color: {r['fg-muted']}; font-size: 13px; margin-top: 18px; }}
 """
 
 
+def home_page():
+    """Firefox home page (Kiwi OS 2): follows the Light/Dark style and the language."""
+    d, l = roles("dark"), roles("light")
+    en, fr = START_TEXT["en"], START_TEXT["fr"]
+    return f"""<!DOCTYPE html>
+<!-- {GENERATED} -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="dark light">
+<title>{en['title']}</title>
+<style>
+:root {{ --bg: {l['bg']}; --fg: {l['fg']}; --view: {l['view']}; --border: {l['border-strong']};
+        --muted: {l['fg-muted']}; --accent: {l['accent']}; --accent-fg: {l['accent-fg']}; --focus: {l['focus']}; }}
+@media (prefers-color-scheme: dark) {{
+  :root {{ --bg: {d['bg']}; --fg: {d['fg']}; --view: {d['view']}; --border: {d['border-strong']};
+          --muted: {d['fg-muted']}; --accent: {d['accent']}; --accent-fg: {d['accent-fg']}; --focus: {d['focus']}; }}
+  .logo-light {{ display: none; }}
+  .logo-dark {{ display: inline; }}
+}}
+html, body {{ margin: 0; padding: 0; background: var(--bg); color: var(--fg); font-family: Inter, sans-serif; }}
+.page {{ max-width: 600px; margin: 0 auto; padding: 16vh 24px 0 24px; text-align: center; }}
+img {{ height: 44px; margin-bottom: 36px; }}
+.logo-dark {{ display: none; }}
+form {{ display: flex; gap: 8px; margin: 0; }}
+input.q {{ flex: 1; min-width: 0; padding: 11px 14px; font: inherit; font-size: 15px; color: var(--fg);
+          background: var(--view); border: 1px solid var(--border); border-radius: 6px; }}
+input.q:focus {{ outline: 2px solid var(--focus); outline-offset: 1px; }}
+button {{ padding: 11px 18px; font: inherit; font-size: 15px; font-weight: 600; color: var(--accent-fg);
+         background: var(--accent); border: 1px solid var(--accent); border-radius: 6px; cursor: pointer; }}
+p {{ color: var(--muted); font-size: 13px; margin-top: 18px; }}
+</style>
+</head>
+<body>
+<div class="page">
+  <img class="logo-light" src="/usr/share/kiwi/kiwi-lockup-dark-48.png" alt="Kiwi OS">
+  <img class="logo-dark" src="/usr/share/kiwi/kiwi-lockup-light-48.png" alt="Kiwi OS">
+  <form action="https://duckduckgo.com/" method="get">
+    <input class="q" id="q" type="search" name="q" placeholder="{en['placeholder']}" autofocus>
+    <button id="go" type="submit">{en['button']}</button>
+  </form>
+  <p id="hint">{en['hint']}</p>
+</div>
+<script>
+if ((navigator.language || "").toLowerCase().startsWith("fr")) {{
+  document.documentElement.lang = "fr";
+  document.title = {json.dumps(fr['title'])};
+  document.getElementById("q").placeholder = {json.dumps(fr['placeholder'])};
+  document.getElementById("go").textContent = {json.dumps(fr['button'])};
+  document.getElementById("hint").textContent = {json.dumps(fr['hint'])};
+}}
+</script>
+</body>
+</html>
+"""
+
+
 # ----------------------------------------------------------- GRUB and splash
 def grub_theme():
     import re
@@ -654,6 +715,8 @@ def main():
             sfx = "" if lang == "en" else "-fr"
             write(os.path.join(OVL, f"usr/share/kiwi/start/{v}{sfx}.html"), start_page(v, False, lang))
             write(os.path.join(OVL, f"usr/share/kiwi/start/private-{v}{sfx}.html"), start_page(v, True, lang))
+    write(os.path.join(FULL, "etc/xdg/waybar/config.jsonc"), waybar_config(PINNED_FULL))
+    write(os.path.join(FULL, "usr/share/kiwi/start/home.html"), home_page())
     write(os.path.join(EXT, "package/kiwi-apps/src/lib/kiwi_tokens.py"), tokens_py())
     write(os.path.join(EXT, "board/kiwios/grub/themes/kiwi/theme.txt"), grub_theme())
     write(os.path.join(EXT, "board/kiwios/psplash-colors.mk"), psplash_mk())

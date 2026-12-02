@@ -1,0 +1,30 @@
+#!/bin/sh
+#
+# Started by greetd as the _greetd user on tty1. Shows, full screen in cage:
+#   - the installer         when running from the installation disc
+#   - the first-start setup when no account has been created yet
+#   - the login screen      otherwise
+#
+export XDG_SESSION_TYPE=wayland
+export GDK_BACKEND=wayland
+export NO_AT_BRIDGE=1 GTK_A11Y=none
+export XCURSOR_THEME=Adwaita XCURSOR_SIZE=24
+export WLR_RENDERER="${WLR_RENDERER:-pixman}"
+grep -qw nomodeset /proc/cmdline && export WLR_NO_HARDWARE_CURSORS=1
+
+# system keyboard layout and language
+XKBLAYOUT=us XKBVARIANT=
+[ -r /etc/default/keyboard ] && . /etc/default/keyboard
+export XKB_DEFAULT_LAYOUT="$XKBLAYOUT" XKB_DEFAULT_VARIANT="$XKBVARIANT"
+LANG=en_US.UTF-8
+[ -r /etc/default/locale ] && . /etc/default/locale
+[ -r /var/lib/kiwi/oobe/lang ] && LANG=$(cat /var/lib/kiwi/oobe/lang)
+export LANG
+
+if [ -d /run/live/medium ]; then
+	exec cage -s -- sudo -n /usr/libexec/kiwi/installer-session
+elif [ ! -e /var/lib/kiwi/oobe-done ]; then
+	exec cage -s -- /usr/bin/kiwi-oobe
+else
+	exec cage -s -- /usr/bin/kiwi-greeter
+fi

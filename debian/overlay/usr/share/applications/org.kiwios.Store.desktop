@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Kiwi Store
+Comment=Install apps and updates
+Comment[fr]=Installer des applications et des mises à jour
+Exec=kiwi-store
+Icon=kiwi-store
+Categories=System;PackageManager;
+Keywords=apps;install;software;store;update;
+Keywords[fr]=applications;installer;logiciels;magasin;mise à jour;
+StartupNotify=false
