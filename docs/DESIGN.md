@@ -55,6 +55,22 @@ Never hard-code a colour elsewhere.
 | amber-400 / amber-600 | `#D9B048` / `#8F6A12` | Warning (dark / light) |
 | red-400 / red-600 | `#E5736F` / `#C23F3B` | Error, destructive (dark / light) |
 
+### Accent colours
+
+Blue is the default. People can choose another accent in Settings; each one
+has a fill (white text on it ≥ 4.5:1), a hover shade, and text shades for dark
+and light backgrounds. High contrast always uses its own blue.
+
+| Accent | Fill | Text on dark | Text on light |
+|---|---|---|---|
+| Blue | `#3566EB` | `#6F9BFF` | `#2F5AD0` |
+| Teal | `#0E7C79` | `#4CC4BF` | `#0B6C69` |
+| Purple | `#6E45E2` | `#A88BFF` | `#5F37CF` |
+| Pink | `#C0306F` | `#F287B4` | `#A82A61` |
+| Orange | `#B4520C` | `#F3A15C` | `#9C470A` |
+| Green | `#2C7A4F` | `#6CC795` | `#246A44` |
+| Graphite | `#4B535D` | `#B7BFC9` | `#4B535D` |
+
 The suggested `#3B6EF5` was adjusted to `#3566EB` because white text on
 `#3B6EF5` only reaches 4.4:1 (below AA).
 
@@ -73,7 +89,7 @@ Apps and themes use roles, never raw palette values:
 | `fg-muted` | gray-400 | gray-500 | gray-200 |
 | `accent` | blue-500 | blue-500 | blue-300 |
 | `accent-text` / `focus` | blue-400 | blue-600 / blue-500 | blue-300 |
-| `panel` | gray-950 | gray-50 | black |
+| `panel` (taskbar) | gray-950 | gray-50 | black |
 
 Dark is the default. Light and High contrast are offered in
 **Settings → Appearance**.

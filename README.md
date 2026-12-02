@@ -21,7 +21,7 @@ VirtualBox and QEMU, even with 512 MB of RAM.
 | **Memory** | 512 MB minimum, 1 GB recommended; ~140 MB in use on an idle desktop |
 | **Base** | Buildroot 2026.02 LTS, Linux 6.18 LTS, glibc, BusyBox init |
 | **Desktop** | Wayland: labwc window manager, Waybar panel, fuzzel launcher |
-| **Look** | Inter typeface, neutral grays with one blue accent; Dark, Light and High contrast |
+| **Look** | Inter typeface, neutral grays with one accent colour (7 to choose from); Dark, Light and High contrast |
 | **Languages** | English and French |
 
 ## Screenshots
@@ -32,12 +32,14 @@ VirtualBox and QEMU, even with 512 MB of RAM.
 | ![First run: welcome](docs/screenshots/firstrun-welcome.png) First run: language | ![First run: keyboard](docs/screenshots/firstrun-keyboard.png) First run: keyboard |
 | ![First run: network](docs/screenshots/firstrun-network.png) First run: network | ![First run: done](docs/screenshots/firstrun-done.png) First run: done |
 | ![Login screen](docs/screenshots/login.png) Login screen | ![Lock screen](docs/screenshots/lock.png) Lock screen |
-| ![Launcher](docs/screenshots/launcher.png) Application launcher | ![Terminal](docs/screenshots/terminal.png) Terminal with `kiwi-info` |
+| ![Start menu](docs/screenshots/start-menu.png) Start menu | ![Terminal](docs/screenshots/terminal.png) Terminal with `kiwi-info` |
 | ![Files](docs/screenshots/files.png) Files | ![Text Editor](docs/screenshots/text-editor.png) Text Editor |
 | ![Image Viewer](docs/screenshots/image-viewer.png) Image Viewer | ![Calculator](docs/screenshots/calculator.png) Calculator |
 | ![System Monitor](docs/screenshots/system-monitor.png) System Monitor | ![Web Browser](docs/screenshots/web-browser.png) Web Browser |
 | ![Settings: Appearance](docs/screenshots/settings-appearance.png) Settings: Appearance | ![Settings: Sound](docs/screenshots/settings-sound.png) Settings: Sound |
 | ![Light style](docs/screenshots/style-light.png) Light style | ![High contrast](docs/screenshots/style-highcontrast.png) High contrast |
+| ![Private Browsing](docs/screenshots/browser-private.png) Private Browsing | ![Screenshot tool](docs/screenshots/screenshot-tool.png) Screenshot (Print Screen) |
+| ![Teal accent](docs/screenshots/accent-teal.png) Teal accent colour | ![Browser in Light style](docs/screenshots/browser-light.png) Browser in Light style |
 
 All screenshots are taken automatically in QEMU from the release ISO.
 
@@ -45,14 +47,19 @@ All screenshots are taken automatically in QEMU from the release ISO.
 
 - **Live system in memory.** The compressed system is copied to RAM at boot
   when there is room; nothing is written to your disk.
-- **Desktop.** Top panel with Applications, open windows, clock, keyboard
-  layout, network, volume and power. Super opens the launcher, Super+L locks.
+- **Desktop.** A Windows-style taskbar: Start button, pinned apps, open
+  windows, keyboard layout, network, volume and clock. The Start menu (Super
+  key) lists every app with a search box and has Lock, Log out, Restart and
+  Shut down. Super+L locks, Print Screen takes a screenshot.
 - **Apps.** Terminal (foot), Files, Text Editor, Web Browser (NetSurf), Image
   Viewer, Calculator, System Monitor and Settings.
 - **First run.** Four short screens: language, keyboard layout, network, done.
 - **Login and lock screens**, with the password checked against the system.
-- **Settings.** Appearance (style and wallpaper), keyboard layout (including
-  French AZERTY), language, network status, sound and display.
+- **Settings.** Appearance (Dark, Light or High contrast, 7 accent colours,
+  6 wallpapers or your own picture), keyboard layout (including French AZERTY),
+  language, network status, sound and display.
+- **Web browser.** NetSurf with DuckDuckGo search, ad blocking, "Do Not Track",
+  and Private Browsing windows that forget everything when closed.
 - **Sound.** Volume control in the panel and a few quiet system sounds you can
   turn off in Settings.
 - **Accessibility.** WCAG AA contrast throughout, a High contrast style and a

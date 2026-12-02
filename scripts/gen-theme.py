@@ -392,14 +392,15 @@ def waybar_config():
     for app in PINNED:
         key = "image#pin-" + {"org.kiwios.Files": "files", "netsurf-gtk3": "browser", "foot": "terminal",
                               "org.kiwios.TextEditor": "editor", "org.kiwios.Settings": "settings"}[app]
-        pins[key] = {"exec": f"kiwi-pin icon {app}", "interval": "once", "size": 24,
+        # image modules read "interval" as an integer: leave it out (= refresh once)
+        pins[key] = {"exec": f"kiwi-pin icon {app}", "size": 24,
                      "on-click": f"kiwi-pin run {app}"}
     cfg = {
         "layer": "top", "position": "bottom", "height": T["panel"]["height"], "spacing": 0,
         "modules-left": ["image#start", *pins.keys(), "wlr/taskbar"],
         "modules-center": [],
         "modules-right": ["custom/kbd", "custom/network", "custom/volume", "clock"],
-        "image#start": {"exec": "kiwi-pin start", "interval": "once", "size": 26, "on-click": "kiwi-menu"},
+        "image#start": {"exec": "kiwi-pin start", "size": 26, "on-click": "kiwi-menu"},
         **pins,
         "wlr/taskbar": {"format": "{icon} {title:.22}", "icon-size": 20, "icon-theme": "Adwaita",
                         "on-click": "activate", "on-click-middle": "close", "tooltip-format": "{title}"},

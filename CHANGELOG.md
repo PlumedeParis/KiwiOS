@@ -4,6 +4,34 @@ All notable changes to Kiwi OS are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [1.2.0] - 2026-12-02
+
+### Added
+- Windows-style taskbar at the bottom: Start button, pinned apps (Files, Web
+  Browser, Terminal, Text Editor, Settings), open windows, keyboard layout,
+  network, volume and a two-line clock.
+- Start menu (Super key or Start button): search, all apps in a grid, and
+  Lock, Log out, Restart and Shut down.
+- Accent colours: Blue, Teal, Purple, Pink, Orange, Green and Graphite, in
+  Settings → Appearance (all checked for WCAG AA contrast).
+- Your own wallpaper: "Add Picture…" in Settings and "Set as Wallpaper" in the
+  Image Viewer.
+- Private Browsing: a browser window whose history, cookies and cache are
+  deleted when it closes.
+- Screenshots with the Print Screen key (or Super+Shift+S), saved to Pictures
+  with a short notice to open the picture.
+
+### Changed
+- The browser searches with DuckDuckGo (also from the address bar), blocks ads
+  and sends "Do Not Track". Its start page follows the Light/Dark style and the
+  language.
+- The first-run network screen checks again on its own and explains that a
+  virtual machine uses the computer's internet connection as a wired network.
+
+### Removed
+- The top panel (replaced by the taskbar) and the fuzzel application list as
+  the main launcher (replaced by the Start menu).
+
 ## [1.1.0] - 2026-12-02
 
 A complete design pass. Kiwi OS now has a calm, consistent look built from

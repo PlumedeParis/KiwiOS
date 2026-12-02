@@ -22,37 +22,31 @@
   ],
   "image#start": {
     "exec": "kiwi-pin start",
-    "interval": "once",
     "size": 26,
     "on-click": "kiwi-menu"
   },
   "image#pin-files": {
     "exec": "kiwi-pin icon org.kiwios.Files",
-    "interval": "once",
     "size": 24,
     "on-click": "kiwi-pin run org.kiwios.Files"
   },
   "image#pin-browser": {
     "exec": "kiwi-pin icon netsurf-gtk3",
-    "interval": "once",
     "size": 24,
     "on-click": "kiwi-pin run netsurf-gtk3"
   },
   "image#pin-terminal": {
     "exec": "kiwi-pin icon foot",
-    "interval": "once",
     "size": 24,
     "on-click": "kiwi-pin run foot"
   },
   "image#pin-editor": {
     "exec": "kiwi-pin icon org.kiwios.TextEditor",
-    "interval": "once",
     "size": 24,
     "on-click": "kiwi-pin run org.kiwios.TextEditor"
   },
   "image#pin-settings": {
     "exec": "kiwi-pin icon org.kiwios.Settings",
-    "interval": "once",
     "size": 24,
     "on-click": "kiwi-pin run org.kiwios.Settings"
   },

@@ -254,7 +254,7 @@ class Setup(Gtk.ApplicationWindow):
             if len(parts) >= 4:
                 ip = parts[3].split("/")[0]
                 break
-        vm = sh("cat", "/sys/class/dmi/id/product_name")
+        vm = sh("cat", "/sys/class/dmi/id/product_name") + " " + sh("cat", "/sys/class/dmi/id/sys_vendor")
         in_vm = any(k in vm for k in ("VirtualBox", "QEMU", "Standard PC", "VMware", "KVM"))
         if ip:
             status = Gtk.Label(label=self.t("You are connected."), xalign=0)
