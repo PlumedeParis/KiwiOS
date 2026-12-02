@@ -23,13 +23,21 @@ SQUASHFS = "/run/live/medium/live/filesystem.squashfs"
 MEDIUM = "/run/live/medium"
 TARGET = "/run/kiwi-install/target"
 LOG = "/run/kiwi-install/install.log"
-MIN_SIZE = 10 * 1000 ** 3          # 10 GB
-RECOMMENDED_SIZE = 25 * 1000 ** 3  # room for apps from Kiwi Store
+MIN_SIZE = 10 * 1024 ** 3          # 10 GB as VirtualBox counts it (GiB)
+RECOMMENDED_SIZE = 25 * 1024 ** 3  # room for apps from Kiwi Store
 LIVE_PACKAGES = ["live-boot", "live-boot-initramfs-tools", "live-tools"]
 
 BIOS_BOOT = "21686148-6449-6E6F-744E-656564454649"
 EFI_SYSTEM = "C12A7328-F81F-11D2-BA4B-00A0C93EC93B"
 LINUX_ROOT_X86_64 = "4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709"
+
+
+def disk_size(n):
+    """Disk size the way VirtualBox and Windows show it (1 GB = 1024³ bytes): "32 GB", "1.5 TB"."""
+    gb = n / 1024 ** 3
+    if gb >= 1024:
+        return f"{gb / 1024:.1f} TB".replace(".0 ", " ")
+    return f"{gb:.0f} GB" if gb >= 10 else f"{gb:.1f} GB".replace(".0 ", " ")
 
 
 class InstallError(Exception):
@@ -239,7 +247,7 @@ def main(argv):
     args = ap.parse_args(argv)
     if args.list or not args.disk:
         for d in list_disks():
-            print(f"{d['path']:12} {d['size'] / 1e9:7.1f} GB  {d['model']}"
+            print(f"{d['path']:12} {disk_size(d['size']):>8}  {d['model']}"
                   + ("" if d["usable"] else "  (too small)"))
         return 0
     if not args.yes:

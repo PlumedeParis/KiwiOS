@@ -44,6 +44,7 @@ def user_language(name):
 class Greeter(Gtk.Window):
     def __init__(self):
         super().__init__(title="Kiwi OS")
+        self.set_decorated(False)          # full screen in cage: no title bar or close button
         self.users = users()
         self.user = None
         self.lang = os.environ.get("LANG", "en_US.UTF-8")

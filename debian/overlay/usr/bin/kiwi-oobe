@@ -163,6 +163,7 @@ CSS = """
 class Oobe(Gtk.Window):
     def __init__(self):
         super().__init__(title="Kiwi OS")
+        self.set_decorated(False)          # full screen in cage: no title bar or close button
         self.state = load_progress()
         self.state.setdefault("lang", LANG if LANG in dict((c, 1) for c, *_r in LANGUAGES) else "en_US.UTF-8")
         layout = current_layout()

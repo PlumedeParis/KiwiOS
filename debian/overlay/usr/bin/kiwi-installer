@@ -12,7 +12,7 @@ import threading
 
 sys.path.insert(0, "/usr/lib/kiwi")
 import kiwi_common  # noqa: E402
-from kiwi_common import Backdrop, GLib, Gtk, add_css, dim, heading, human_size, rgb, token  # noqa: E402
+from kiwi_common import Backdrop, GLib, Gtk, add_css, dim, heading, rgb, token  # noqa: E402
 import kiwi_install  # noqa: E402
 
 AUTO = "--auto" in sys.argv
@@ -76,6 +76,7 @@ progressbar progress { min-height: 8px; border-radius: 4px; }
 class InstallerWindow(Gtk.Window):
     def __init__(self):
         super().__init__(title="Kiwi OS")
+        self.set_decorated(False)          # full screen in cage: no title bar or close button
         self.disk = None
         overlay = Gtk.Overlay()
         self.add(overlay)
@@ -211,7 +212,7 @@ class InstallerWindow(Gtk.Window):
             img.set_pixel_size(36)
             box.add(img)
             text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-            name = Gtk.Label(label=f"{d['model']}  ·  {human_size(d['size'])}", xalign=0)
+            name = Gtk.Label(label=f"{d['model']}  ·  {kiwi_install.disk_size(d['size'])}", xalign=0)
             name.get_style_context().add_class("inst-big")
             text.add(name)
             state = (t("Too small (at least 10 GB)") if not d["usable"]
@@ -261,7 +262,7 @@ class InstallerWindow(Gtk.Window):
 
     def refresh_confirm(self):
         d = self.disk
-        self.confirm_disk.set_text(f"{d['model']}  ·  {human_size(d['size'])}  ({d['path']})")
+        self.confirm_disk.set_text(f"{d['model']}  ·  {kiwi_install.disk_size(d['size'])}  ({d['path']})")
         self.confirm_note.set_text(t("At least 25 GB is recommended to install apps.")
                                    if d["size"] < kiwi_install.RECOMMENDED_SIZE else "")
 

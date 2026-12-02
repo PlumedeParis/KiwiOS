@@ -108,7 +108,7 @@ for f in kiwi-appearance kiwi-l10n kiwi-pin kiwi-kbd-indicator kiwi-network-stat
 done
 install -d /usr/lib/kiwi
 install -m 0644 "$APPS"/lib/*.py /usr/lib/kiwi/
-install -m 0755 "$APPS"/bin/* /usr/bin/
+find "$APPS/bin" -maxdepth 1 -type f -exec install -m 0755 -t /usr/bin/ {} +
 install -m 0644 "$APPS"/applications/*.desktop /usr/share/applications/
 for d in "$APPS"/icons/*; do
 	install -d "/usr/share/icons/hicolor/$(basename "$d")/apps"
