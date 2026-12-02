@@ -1,75 +1,57 @@
-#!/bin/bash
+#!/bin/sh
 #
-# kiwi-info - show Kiwi OS version, RAM, disk and a kiwi.
+# kiwi-info - show the Kiwi OS version and a short system summary.
 #
-. /etc/os-release 2>/dev/null
+[ -r /etc/os-release ] && . /etc/os-release
+[ -r /usr/share/kiwi/theme/tokens.sh ] && . /usr/share/kiwi/theme/tokens.sh
 
 if [ -t 1 ] && [ -z "$NO_COLOR" ]; then
-	G=$'\e[1;38;2;142;224;0m'   # kiwi green
-	L=$'\e[38;2;190;240;120m'   # light green
-	B=$'\e[38;2;150;100;50m'    # brown skin
-	K=$'\e[1;38;2;40;40;40m'    # seeds
-	C=$'\e[1;38;2;245;250;225m' # core
-	W=$'\e[1m'; R=$'\e[0m'
+	B=$(printf '\033[1m')
+	A=$(printf '\033[38;2;%sm' "${KIWI_DARK_ACCENT_TEXT:-111;155;255}")
+	M=$(printf '\033[38;2;%sm' "${KIWI_DARK_FG_MUTED:-139;146;156}")
+	R=$(printf '\033[0m')
 else
-	G= L= B= K= C= W= R=
+	B= A= M= R=
 fi
 
-logo=(
-	"${B}       .-\"\"\"\"\"\"-.       ${R}"
-	"${B}     .'${G}  .::::.  ${B}'.     ${R}"
-	"${B}    /${G}  ${L}.${K}:${L}  ${K}|${L}  ${K}:${L}.${G}  ${B}\\     ${R}"
-	"${B}   |${G}  ${K}:${L}:  ${K}-${C}o${K}-${L}  :${K}:${G}  ${B}|    ${R}"
-	"${B}    \\${G}  ${L}'${K}:${L}  ${K}|${L}  ${K}:${L}'${G}  ${B}/     ${R}"
-	"${B}     '.${G}  '::::'  ${B}.'     ${R}"
-	"${B}       '-......-'       ${R}"
-	"                        "
-	"                        "
-	"                        "
-)
+fr=0
+case "${LANG:-en}" in fr*) fr=1 ;; esac
+t() { if [ "$fr" = 1 ]; then echo "$2"; else echo "$1"; fi; }
 
-mem_total=$(awk '/^MemTotal/ {printf "%d", $2/1024}' /proc/meminfo)
-mem_avail=$(awk '/^MemAvailable/ {printf "%d", $2/1024}' /proc/meminfo)
+# sizes in decimal units (KB/MB/GB), matching the graphical apps
+fmt() { awk -v b="$1" 'BEGIN {
+	split("B KB MB GB TB", u, " "); i = 1
+	while (b >= 1000 && i < 5) { b /= 1000; i++ }
+	printf (i == 1 ? "%d %s" : "%.1f %s"), b, u[i] }'; }
+
+mem_total=$(awk '/^MemTotal:/ {print $2 * 1024}' /proc/meminfo)
+mem_avail=$(awk '/^MemAvailable:/ {print $2 * 1024}' /proc/meminfo)
 mem_used=$((mem_total - mem_avail))
-mem_pct=$((mem_total > 0 ? mem_used * 100 / mem_total : 0))
-root_df=$(df -h / 2>/dev/null | awk 'NR==2 {print $3 " used of " $2 " (" $5 ")"}')
-if [ -e /run/kiwios/toram ]; then src="RAM"; else src="boot media"; fi
-s=$(cut -d. -f1 /proc/uptime)
-up="$((s / 3600))h $((s % 3600 / 60))m $((s % 60))s"
+disk=$(df -k / 2>/dev/null | awk 'NR == 2 {print $3 * 1024, $2 * 1024}')
+disk_used=${disk% *}; disk_total=${disk#* }
+if [ -e /run/kiwios/toram ]; then where=$(t "in memory" "en mémoire"); else where=$(t "on the boot medium" "sur le support de démarrage"); fi
 cpu=$(awk -F': ' '/^model name/ {print $2; exit}' /proc/cpuinfo | tr -s ' ')
-ncpu=$(grep -c ^processor /proc/cpuinfo)
-ip=$(ip -4 -o addr show scope global 2>/dev/null | awk '{print $4; exit}')
-case "$(cat /sys/class/dmi/id/product_name 2>/dev/null)" in
-	*VirtualBox*) virt="VirtualBox" ;;
-	*QEMU*|*"Standard PC"*|*KVM*) virt="QEMU/KVM" ;;
-	*VMware*) virt="VMware" ;;
-	*) virt="$(cat /sys/class/dmi/id/product_name 2>/dev/null || echo unknown)" ;;
-esac
-layout=$(kiwi-kbd-indicator 2>/dev/null)
+cores=$(grep -c ^processor /proc/cpuinfo)
+machine=$(cat /sys/class/dmi/id/product_name 2>/dev/null)
+ip=$(ip -4 -o addr show scope global 2>/dev/null | awk '{sub(/\/.*/, "", $4); print $4; exit}')
+s=$(cut -d. -f1 /proc/uptime)
+if [ "$s" -ge 3600 ]; then up="$((s / 3600)) h $((s % 3600 / 60)) min"; else up="$((s / 60)) min"; fi
+used=$(t "used of" "utilisés sur")
 
-bar() { # bar <percent>
-	local n=$(($1 / 10)) i out=""
-	for ((i = 0; i < 10; i++)); do
-		if ((i < n)); then out+="${G}#"; else out+="${R}-"; fi
-	done
-	printf '%s%s' "$out" "$R"
+# pad labels to 10 characters (printf counts bytes: add UTF-8 continuation bytes)
+row() {
+	extra=$(printf '%s' "$1" | tr -cd '\200-\277' | wc -c)
+	printf "  %s%-$((10 + extra))s%s %s\n" "$M" "$1" "$R" "$2"
 }
 
-info=(
-	"${G}Kiwi OS${R} ${W}${VERSION_ID:-dev}${R}"
-	"${G}----------------------${R}"
-	"${W}Kernel  ${R}$(uname -r)"
-	"${W}Uptime  ${R}$up"
-	"${W}CPU     ${R}${cpu:-unknown} (x$ncpu)"
-	"${W}RAM     ${R}$(bar $mem_pct) ${mem_used} MiB / ${mem_total} MiB"
-	"${W}Disk    ${R}${root_df:-n/a} - live, from $src"
-	"${W}Machine ${R}$virt"
-	"${W}Network ${R}${ip:-not connected}"
-	"${W}Keyboard${R} ${layout:-us}   ${W}Language${R} ${LANG:-C}"
-)
-
 echo
-for i in "${!info[@]}"; do
-	printf '%s  %s\n' "${logo[$i]}" "${info[$i]}"
-done
+printf '  %s%sKiwi OS%s %s%s%s\n' "$B" "$A" "$R" "$B" "${VERSION_ID:-}" "$R"
+echo
+row "$(t Kernel Noyau)"     "$(uname -r)"
+row "$(t Memory Mémoire)"   "$(fmt "$mem_used") $used $(fmt "$mem_total")"
+row "$(t Disk Disque)"      "$(fmt "$disk_used") $used $(fmt "$disk_total") ($(t "live system" "système live"), $where)"
+row "CPU"                   "${cpu:-?} (${cores})"
+[ -n "$machine" ] && row "$(t Machine Machine)" "$machine"
+row "$(t Network Réseau)"   "${ip:-$(t "not connected" "non connecté")}"
+row "$(t Uptime Allumé)"    "$up"
 echo

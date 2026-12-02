@@ -17,7 +17,7 @@ case "$1" in
 		[ -x /etc/init.d/S00psplash ] && /etc/init.d/S00psplash stop
 		up=$(cut -d' ' -f1 /proc/uptime)
 		. /etc/os-release
-		echo "$PRETTY_NAME is up (${up}s)" > /dev/console
+		echo "$PRETTY_NAME is up (${up}s)" >> /run/kiwi-boot.log
 		serial "KIWIOS-BOOT-OK version=$VERSION_ID uptime=${up}s"
 		(
 			# Report the DHCP lease (up to 30 s)

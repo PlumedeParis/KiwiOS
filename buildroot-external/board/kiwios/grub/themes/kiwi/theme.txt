@@ -1,7 +1,5 @@
 # Kiwi OS GRUB theme. Generated from design/tokens.json by scripts/gen-theme.py - do not edit.
 title-text: ""
-desktop-image: "background.png"
-desktop-image-scale-method: "crop"
 desktop-color: "#0F1114"
 terminal-font: "Inter Regular 16"
 terminal-left: "10%"

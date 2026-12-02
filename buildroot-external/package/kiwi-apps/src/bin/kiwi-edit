@@ -39,9 +39,10 @@ class Editor(Gtk.ApplicationWindow):
         self.buffer = Gtk.TextBuffer()
         self.buffer.connect("modified-changed", lambda *_a: self.update_title())
         self.buffer.connect("notify::cursor-position", lambda *_a: self.update_status())
-        self.view = Gtk.TextView(buffer=self.buffer, monospace=True, left_margin=8,
-                                 right_margin=8, top_margin=6, bottom_margin=6,
+        self.view = Gtk.TextView(buffer=self.buffer, monospace=True, left_margin=16,
+                                 right_margin=16, top_margin=12, bottom_margin=12, pixels_below_lines=2,
                                  wrap_mode=Gtk.WrapMode.WORD_CHAR)
+        self.view.get_style_context().add_class("monospace")
         sw = Gtk.ScrolledWindow()
         sw.add(self.view)
         box.pack_start(sw, True, True, 0)
@@ -50,7 +51,7 @@ class Editor(Gtk.ApplicationWindow):
         self.status = Gtk.Label(xalign=0)
         self.status.get_style_context().add_class("dim-label")
         bar.pack_start(self.status, True, True, 6)
-        wrap = Gtk.CheckButton(label=_("Word wrap"), active=True)
+        wrap = Gtk.CheckButton(label=_("Wrap Lines"), active=True)
         wrap.connect("toggled", lambda b: self.view.set_wrap_mode(
             Gtk.WrapMode.WORD_CHAR if b.get_active() else Gtk.WrapMode.NONE))
         bar.pack_end(wrap, False, False, 6)
@@ -128,10 +129,10 @@ class Editor(Gtk.ApplicationWindow):
 
     def update_title(self):
         name = os.path.basename(self.path) if self.path else _("Untitled")
-        mod = "• " if self.buffer.get_modified() else ""
-        self.hb.set_title(mod + name)
+        mod = "*" if self.buffer.get_modified() else ""
+        self.hb.set_title(name + mod)
         self.hb.set_subtitle(os.path.dirname(self.path) if self.path else "")
-        self.set_title(f"{mod}{name} - {_('Text Editor')}")
+        self.set_title(f"{name}{mod} – {_('Text Editor')}")
 
     def update_status(self):
         it = self.buffer.get_iter_at_mark(self.buffer.get_insert())
@@ -184,7 +185,8 @@ class Editor(Gtk.ApplicationWindow):
         dlg = Gtk.MessageDialog(transient_for=self, modal=True,
                                 message_type=Gtk.MessageType.QUESTION,
                                 text=_("Save changes before closing?"))
-        dlg.add_buttons(_("Close without saving"), Gtk.ResponseType.CLOSE,
+        dlg.format_secondary_text(_("Your changes will be lost if you don’t save them."))
+        dlg.add_buttons(_("Close Without Saving"), Gtk.ResponseType.CLOSE,
                         _("Cancel"), Gtk.ResponseType.CANCEL,
                         _("Save"), Gtk.ResponseType.ACCEPT)
         resp = dlg.run()

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Power menu (panel power button).
-. /usr/share/kiwi/theme/icons.sh 2>/dev/null
+[ -r /usr/share/kiwi/theme/icons.sh ] && . /usr/share/kiwi/theme/icons.sh
 lock=$(kiwi-l10n "Lock"); logout=$(kiwi-l10n "Log out")
 restart=$(kiwi-l10n "Restart"); shutdown=$(kiwi-l10n "Shut down")
 choice=$(printf '%s\n%s\n%s\n%s\n' "$lock" "$logout" "$restart" "$shutdown" | \

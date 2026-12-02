@@ -8,11 +8,9 @@ import sys
 from collections import deque
 
 sys.path.insert(0, "/usr/lib/kiwi")
-from kiwi_common import GLib, Gtk, _, error_dialog, human_size, run_app  # noqa: E402
+from kiwi_common import GLib, Gtk, _, error_dialog, human_size, rgb, run_app, token  # noqa: E402
 
 HISTORY = 60
-GREEN = (0x8E / 255, 0xE0 / 255, 0)
-BLUE = (0.37, 0.69, 1.0)
 CLK_TCK = os.sysconf("SC_CLK_TCK")
 PAGE = os.sysconf("SC_PAGE_SIZE")
 
@@ -49,10 +47,11 @@ class Graph(Gtk.DrawingArea):
 
     def on_draw(self, _w, cr):
         w, h = self.get_allocated_width(), self.get_allocated_height()
-        cr.set_source_rgb(0.12, 0.13, 0.14)
+        cr.set_source_rgb(*rgb(token("view")))
         cr.rectangle(0, 0, w, h)
         cr.fill()
-        cr.set_source_rgba(1, 1, 1, 0.07)
+        cr.set_source_rgb(*rgb(token("border")))
+        cr.set_line_width(1)
         for i in range(1, 4):
             cr.move_to(0, h * i / 4)
             cr.line_to(w, h * i / 4)
@@ -81,11 +80,11 @@ class Monitor(Gtk.ApplicationWindow):
         self.prev_proc = {}
         self.ncpu = os.cpu_count() or 1
 
-        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, border_width=10)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, border_width=16)
         self.add(box)
-        graphs = Gtk.Box(spacing=10, homogeneous=True)
-        self.cpu_label, self.cpu_graph = Gtk.Label(xalign=0), Graph(GREEN)
-        self.mem_label, self.mem_graph = Gtk.Label(xalign=0), Graph(BLUE)
+        graphs = Gtk.Box(spacing=16, homogeneous=True)
+        self.cpu_label, self.cpu_graph = Gtk.Label(xalign=0), Graph(rgb(token("accent")))
+        self.mem_label, self.mem_graph = Gtk.Label(xalign=0), Graph(rgb(token("fg-secondary")))
         for lbl, g in ((self.cpu_label, self.cpu_graph), (self.mem_label, self.mem_graph)):
             col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
             col.add(lbl)
@@ -99,7 +98,7 @@ class Monitor(Gtk.ApplicationWindow):
         tv = Gtk.TreeView(model=self.store)
         self.tree = tv
         for i, (title, col, sort, fmt) in enumerate([
-                ("PID", 0, 0, None), (_("Name"), 1, 1, None), (_("User"), 2, 2, None),
+                (_("Name"), 1, 1, None), (_("PID"), 0, 0, None), (_("User"), 2, 2, None),
                 ("CPU %", 3, 3, "{:.1f}"), (_("Memory"), 5, 4, None), (_("Command"), 6, 6, None)]):
             r = Gtk.CellRendererText()
             c = Gtk.TreeViewColumn(title, r, text=col)
@@ -135,10 +134,10 @@ class Monitor(Gtk.ApplicationWindow):
         busy = 1.0 - (idle - self.prev_cpu[1]) / dt if dt else 0.0
         self.prev_cpu = (total, idle)
         self.cpu_graph.push(busy)
-        self.cpu_label.set_markup(f"<b>{_('CPU')}</b>  {busy * 100:.0f}%  ({self.ncpu} CPU)")
+        self.cpu_label.set_markup(f"<b>{_('Processor')}</b>   {busy * 100:.0f}%")
         mtotal, mused = read_mem()
         self.mem_graph.push(mused / mtotal)
-        self.mem_label.set_markup(f"<b>{_('Memory')}</b>  {human_size(mused)} / {human_size(mtotal)}")
+        self.mem_label.set_markup(f"<b>{_('Memory')}</b>   {human_size(mused)} {_('of')} {human_size(mtotal)}")
         self.update_procs(dt)
         with open("/proc/uptime") as f:
             up = int(float(f.read().split()[0]))

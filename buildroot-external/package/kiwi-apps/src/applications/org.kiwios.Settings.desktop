@@ -2,10 +2,11 @@
 Type=Application
 Name=Settings
 Name[fr]=Paramètres
-Comment=Keyboard layout, language and display
-Comment[fr]=Clavier, langue et affichage
+Comment=Appearance, keyboard, language, network and sound
+Comment[fr]=Apparence, clavier, langue, réseau et son
 Exec=kiwi-settings
 Icon=kiwi-settings
 Categories=Settings;System;
+Keywords=preferences;wallpaper;keyboard;language;sound;
+Keywords[fr]=préférences;fond d’écran;clavier;langue;son;
 StartupNotify=false
-

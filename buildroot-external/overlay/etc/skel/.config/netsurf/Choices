@@ -1,0 +1,12 @@
+homepage_url:file:///usr/share/kiwi/start/index.html
+font_sans:Inter
+font_serif:Inter
+font_mono:JetBrains Mono
+font_cursive:Inter
+font_fantasy:Inter
+font_default:0
+font_size:120
+font_min_size:90
+enable_javascript:1
+show_single_tab:0
+button_type:2

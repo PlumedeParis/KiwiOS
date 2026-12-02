@@ -2,10 +2,12 @@
 Type=Application
 Name=Text Editor
 Name[fr]=Éditeur de texte
-Comment=Edit plain text files
+Comment=Edit text files
 Comment[fr]=Modifier des fichiers texte
 Exec=kiwi-edit %F
 Icon=kiwi-edit
 Categories=Utility;TextEditor;
+Keywords=text;notes;editor;
+Keywords[fr]=texte;notes;éditeur;
 StartupNotify=false
-MimeType=text/plain;text/x-log;text/markdown;application/x-shellscript;application/json;
+MimeType=text/plain;text/markdown;text/x-log;application/x-shellscript;application/json;

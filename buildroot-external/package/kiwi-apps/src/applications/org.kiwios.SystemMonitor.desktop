@@ -2,10 +2,11 @@
 Type=Application
 Name=System Monitor
 Name[fr]=Moniteur système
-Comment=CPU, memory and processes
-Comment[fr]=Processeur, mémoire et processus
+Comment=See processor, memory and running programs
+Comment[fr]=Voir le processeur, la mémoire et les programmes
 Exec=kiwi-monitor
 Icon=kiwi-monitor
 Categories=System;Monitor;
+Keywords=task;process;cpu;memory;
+Keywords[fr]=tâche;processus;mémoire;
 StartupNotify=false
-

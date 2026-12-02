@@ -7,7 +7,7 @@
 #   kiwi-volume get             print the volume in percent ("muted" when muted)
 #   kiwi-volume set <0-100>
 #
-. /usr/share/kiwi/theme/icons.sh 2>/dev/null
+[ -r /usr/share/kiwi/theme/icons.sh ] && . /usr/share/kiwi/theme/icons.sh
 
 [ -e /dev/snd/controlC0 ] || { [ "$1" = status ] && exit 0; exit 1; }
 

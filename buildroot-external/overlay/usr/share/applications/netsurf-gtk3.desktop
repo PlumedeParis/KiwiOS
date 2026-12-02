@@ -2,10 +2,12 @@
 Type=Application
 Name=Web Browser
 Name[fr]=Navigateur web
-Comment=Browse the web (NetSurf)
-Comment[fr]=Naviguer sur le web (NetSurf)
+Comment=Browse the web
+Comment[fr]=Naviguer sur le web
 Exec=netsurf-gtk3 %U
 Icon=kiwi-browser
 Categories=Network;WebBrowser;
+Keywords=internet;web;browser;
+Keywords[fr]=internet;web;navigateur;
 StartupNotify=false
 MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;

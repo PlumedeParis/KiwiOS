@@ -1,5 +1,10 @@
 # SPDX-License-Identifier: MIT
-"""Shared helpers for the Kiwi OS desktop apps (GTK3)."""
+"""Shared helpers for the Kiwi OS apps (GTK 3).
+
+Colours and type come from the Kiwi GTK theme and from kiwi_tokens (generated
+from design/tokens.json). Apps use the theme's style classes: title-1, title-2,
+heading, caption, dim-label, card, monospace, suggested-action, destructive-action.
+"""
 
 import os
 import subprocess
@@ -11,62 +16,76 @@ gi.require_version("Gdk", "3.0")
 gi.require_version("GdkPixbuf", "2.0")
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk  # noqa: E402,F401
 
-KIWI_GREEN = "#8EE000"
+from kiwi_tokens import TOKENS  # noqa: E402
+
 CONFIG_DIR = os.path.join(GLib.get_user_config_dir(), "kiwi")
+NBSP = " "   # narrow no-break space, used before ':' ';' '?' '!' in French
 
 # --------------------------------------------------------------------------
-# Tiny i18n: English source strings, French translations.
+# Translations: English source strings, French translations.
 # --------------------------------------------------------------------------
 _FR = {
     # common
     "Open": "Ouvrir", "Save": "Enregistrer", "Save As…": "Enregistrer sous…",
-    "Cancel": "Annuler", "Close": "Fermer", "Apply": "Appliquer",
+    "Cancel": "Annuler", "Close": "Fermer", "Apply": "Appliquer", "Back": "Retour",
+    "Next": "Suivant", "Done": "Terminé", "Skip": "Passer", "Retry": "Réessayer",
     "Delete": "Supprimer", "Rename": "Renommer", "New Folder": "Nouveau dossier",
     "Copy": "Copier", "Cut": "Couper", "Paste": "Coller", "Properties": "Propriétés",
-    "Back": "Précédent", "Forward": "Suivant", "Up": "Parent", "Home": "Dossier personnel",
-    "Refresh": "Actualiser", "Show hidden files": "Afficher les fichiers cachés",
+    "Forward": "Suivant", "Up": "Dossier parent", "Home": "Dossier personnel",
+    "Refresh": "Actualiser", "Show Hidden Files": "Afficher les fichiers cachés",
     "Open Terminal Here": "Ouvrir un terminal ici", "Name": "Nom", "Size": "Taille",
-    "Error": "Erreur", "Quit": "Quitter", "Search": "Rechercher", "Find": "Rechercher",
-    "Open With Text Editor": "Ouvrir avec l'éditeur de texte",
-    # apps
-    "Files": "Fichiers", "Text Editor": "Éditeur de texte", "Image Viewer": "Visionneuse d'images",
+    "Error": "Erreur", "Find": "Rechercher", "Open With Text Editor": "Ouvrir avec l’éditeur de texte",
+    # app names
+    "Files": "Fichiers", "Text Editor": "Éditeur de texte", "Image Viewer": "Visionneuse d’images",
     "Calculator": "Calculatrice", "System Monitor": "Moniteur système", "Settings": "Paramètres",
-    "Welcome": "Bienvenue", "Terminal": "Terminal", "Web Browser": "Navigateur web",
+    "Terminal": "Terminal", "Web Browser": "Navigateur web",
     # files
-    "Folder name:": "Nom du dossier :", "New name:": "Nouveau nom :",
-    "Delete permanently?": "Supprimer définitivement ?",
-    "items": "éléments", "Places": "Emplacements", "Documents": "Documents",
-    "Downloads": "Téléchargements", "Pictures": "Images", "File System": "Système de fichiers",
-    "Temporary files": "Fichiers temporaires",
+    "Folder name": "Nom du dossier", "New name": "Nouveau nom",
+    "Delete permanently?": f"Supprimer définitivement{NBSP}?",
+    "This cannot be undone.": "Cette action est irréversible.",
+    "items": "éléments", "item": "élément", "Documents": "Documents", "Downloads": "Téléchargements",
+    "Pictures": "Images", "Computer": "Ordinateur", "Temporary Files": "Fichiers temporaires",
+    "This folder is empty": "Ce dossier est vide",
     # editor
-    "Untitled": "Sans titre", "Unsaved changes": "Modifications non enregistrées",
-    "Save changes before closing?": "Enregistrer les modifications avant de fermer ?",
-    "Close without saving": "Fermer sans enregistrer", "New": "Nouveau",
-    "Line": "Ligne", "Column": "Colonne", "Word wrap": "Retour à la ligne",
+    "Untitled": "Sans titre", "New": "Nouveau",
+    "Save changes before closing?": f"Enregistrer les modifications avant de fermer{NBSP}?",
+    "Your changes will be lost if you don’t save them.": "Vos modifications seront perdues si vous ne les enregistrez pas.",
+    "Close Without Saving": "Fermer sans enregistrer",
+    "Line": "Ligne", "Column": "Colonne", "Wrap Lines": "Retour à la ligne",
     # viewer
-    "Zoom In": "Zoom avant", "Zoom Out": "Zoom arrière", "Best Fit": "Ajuster",
-    "Rotate": "Pivoter", "Previous": "Précédente", "Next": "Suivante",
-    "Open an image to start": "Ouvrez une image pour commencer", "Images": "Images",
+    "Zoom In": "Zoom avant", "Zoom Out": "Zoom arrière", "Best Fit": "Ajuster à la fenêtre",
+    "Rotate": "Pivoter", "Previous": "Précédente", "Next Image": "Suivante",
+    "No image open": "Aucune image ouverte", "Images": "Images",
+    "Open an image to view it.": "Ouvrez une image pour l’afficher.",
     # monitor
-    "CPU": "Processeur", "Memory": "Mémoire", "Processes": "Processus", "End Process": "Terminer le processus",
-    "Uptime": "Temps de fonctionnement", "User": "Utilisateur", "Command": "Commande",
+    "Processor": "Processeur", "Memory": "Mémoire", "Processes": "Processus", "End Process": "Terminer le processus",
+    "Uptime": "Allumé depuis", "User": "Utilisateur", "Command": "Commande", "PID": "PID",
     # settings
-    "Keyboard": "Clavier", "Language": "Langue", "Display": "Affichage", "About": "À propos",
+    "Appearance": "Apparence", "Keyboard": "Clavier", "Language": "Langue", "Network": "Réseau",
+    "Sound": "Son", "Display": "Affichage", "About": "À propos",
+    "Style": "Style", "Dark": "Sombre", "Light": "Clair", "High contrast": "Contraste élevé",
+    "Wallpaper": "Fond d’écran",
     "Keyboard layout": "Disposition du clavier",
     "Type here to test the layout": "Tapez ici pour tester la disposition",
-    "The new layout is active immediately.": "La nouvelle disposition est active immédiatement.",
-    "Interface language": "Langue de l'interface",
-    "Log out to apply the new language.": "Déconnectez-vous pour appliquer la nouvelle langue.",
-    "Log Out Now": "Se déconnecter maintenant", "Resolution": "Résolution",
-    "Output": "Sortie", "In VirtualBox, simply resize the VM window.":
-        "Dans VirtualBox, redimensionnez simplement la fenêtre de la VM.",
-    "Layout applied": "Disposition appliquée",
-    # welcome
-    "Welcome to Kiwi OS": "Bienvenue dans Kiwi OS",
-    "A tiny, fast, friendly Linux desktop.": "Un bureau Linux minuscule, rapide et convivial.",
-    "Show this window at startup": "Afficher cette fenêtre au démarrage",
-    "Keyboard & Language": "Clavier et langue", "Let's go!": "C'est parti !",
-    "Open Terminal": "Ouvrir un terminal",
+    "Changes apply immediately.": "Les changements s’appliquent immédiatement.",
+    "Changes apply to new windows.": "Les changements s’appliquent aux nouvelles fenêtres.",
+    "Interface language": "Langue de l’interface",
+    "The new language is used after you log out and back in.": "La nouvelle langue est utilisée après une nouvelle connexion.",
+    "Log Out Now": "Se déconnecter maintenant",
+    "Resolution": "Résolution", "Screen": "Écran",
+    "In VirtualBox, resize the window and the screen follows.":
+        "Dans VirtualBox, redimensionnez la fenêtre et l’écran suit.",
+    "Output volume": "Volume de sortie", "Mute": "Couper le son",
+    "System sounds": "Sons système",
+    "Play a sound at startup and for alerts.": "Jouer un son au démarrage et pour les alertes.",
+    "No sound card was found.": "Aucune carte son n’a été trouvée.",
+    "Connected": "Connecté", "Not connected": "Non connecté", "Wired": "Filaire",
+    "IP address": "Adresse IP", "Gateway": "Passerelle", "DNS": "DNS", "Interface": "Interface",
+    "Kiwi OS connects automatically when a network cable or a virtual network is available.":
+        "Kiwi OS se connecte automatiquement dès qu’un câble ou un réseau virtuel est disponible.",
+    "Version": "Version", "Kernel": "Noyau", "Disk": "Disque", "Machine": "Machine",
+    "Running from": "Exécuté depuis", "memory (live)": "la mémoire (live)", "boot medium (live)": "le support de démarrage (live)",
+    "used": "utilisé", "of": "sur",
 }
 
 _lang = os.environ.get("LANG", "en")
@@ -77,37 +96,51 @@ def is_french():
 
 
 def _(text):
-    """Translate an English UI string."""
-    if is_french():
-        return _FR.get(text, text)
-    return text
+    """Translate an English UI string into the session language."""
+    return _FR.get(text, text) if is_french() else text
+
+
+def label_colon(text):
+    """'Name:' in English, 'Nom :' in French (typographic spacing)."""
+    return f"{_(text)}{NBSP}:" if is_french() else f"{_(text)}:"
 
 
 # --------------------------------------------------------------------------
-# Styling
+# Appearance
 # --------------------------------------------------------------------------
-_CSS = b"""
-.kiwi-title { font-size: 22px; font-weight: bold; color: #8EE000; }
-.kiwi-subtitle { font-size: 13px; color: #b8bec3; }
-.kiwi-big { font-size: 28px; font-family: "DejaVu Sans Mono"; }
-.kiwi-mono { font-family: "DejaVu Sans Mono"; }
-.kiwi-card { background: #26292b; border-radius: 8px; padding: 12px; }
-.kiwi-accent { color: #8EE000; }
-.calc-display { font-size: 30px; font-family: "DejaVu Sans Mono"; padding: 10px; }
-.calc-expr { font-size: 13px; color: #9aa1a7; font-family: "DejaVu Sans Mono"; }
-.calc-op { color: #8EE000; font-weight: bold; }
-.calc-eq { background-image: none; background-color: #8EE000; color: #15170f; font-weight: bold; }
-"""
+def current_style():
+    style = "dark"
+    try:
+        with open(os.path.join(CONFIG_DIR, "appearance.conf")) as f:
+            for line in f:
+                if line.startswith("KIWI_STYLE="):
+                    style = line.split("=", 1)[1].strip() or "dark"
+    except OSError:
+        pass
+    return style if style in TOKENS["themes"] else "dark"
 
 
-def apply_css():
+def token(role):
+    """Colour of a semantic role (e.g. 'accent', 'fg-muted') in the current style."""
+    return TOKENS["themes"][current_style()][role]
+
+
+def rgb(hex_color):
+    h = hex_color.lstrip("#")
+    return tuple(int(h[i:i + 2], 16) / 255 for i in (0, 2, 4))
+
+
+def add_css(css):
     provider = Gtk.CssProvider()
-    provider.load_from_data(_CSS)
+    provider.load_from_data(css.encode())
     Gtk.StyleContext.add_provider_for_screen(
         Gdk.Screen.get_default(), provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
 
 
-def run_app(window_cls, application_id):
+# --------------------------------------------------------------------------
+# Application scaffolding
+# --------------------------------------------------------------------------
+def run_app(window_cls, application_id, css=None):
     """Run a Gtk.Application whose main window is window_cls(app, files)."""
     import sys
 
@@ -119,7 +152,8 @@ def run_app(window_cls, application_id):
 
         def do_startup(self):
             Gtk.Application.do_startup(self)
-            apply_css()
+            if css:
+                add_css(css)
 
         def _show(self, files):
             win = window_cls(self, files)
@@ -146,25 +180,44 @@ def spawn(*argv, cwd=None):
         return False
 
 
-def error_dialog(parent, message, secondary=None):
-    dlg = Gtk.MessageDialog(transient_for=parent, modal=True,
-                            message_type=Gtk.MessageType.ERROR,
-                            buttons=Gtk.ButtonsType.CLOSE, text=message)
-    if secondary:
-        dlg.format_secondary_text(secondary)
+def message(parent, title, text=None, kind=Gtk.MessageType.ERROR):
+    dlg = Gtk.MessageDialog(transient_for=parent, modal=True, message_type=kind,
+                            buttons=Gtk.ButtonsType.CLOSE, text=title)
+    if text:
+        dlg.format_secondary_text(text)
     dlg.run()
     dlg.destroy()
 
 
-def ask_text(parent, title, label, initial=""):
-    dlg = Gtk.Dialog(title=title, transient_for=parent, modal=True)
-    dlg.add_buttons(_("Cancel"), Gtk.ResponseType.CANCEL, _("Apply"), Gtk.ResponseType.OK)
+def error_dialog(parent, title, text=None):
+    message(parent, title, text)
+
+
+def confirm(parent, title, text, action_label, destructive=False):
+    dlg = Gtk.MessageDialog(transient_for=parent, modal=True,
+                            message_type=Gtk.MessageType.QUESTION, text=title)
+    dlg.format_secondary_text(text)
+    dlg.add_button(_("Cancel"), Gtk.ResponseType.CANCEL)
+    btn = dlg.add_button(action_label, Gtk.ResponseType.OK)
+    btn.get_style_context().add_class("destructive-action" if destructive else "suggested-action")
+    ok = dlg.run() == Gtk.ResponseType.OK
+    dlg.destroy()
+    return ok
+
+
+def ask_text(parent, title, label, initial="", action=None):
+    dlg = Gtk.Dialog(title=title, transient_for=parent, modal=True, use_header_bar=True)
+    dlg.add_button(_("Cancel"), Gtk.ResponseType.CANCEL)
+    ok = dlg.add_button(action or _("Apply"), Gtk.ResponseType.OK)
+    ok.get_style_context().add_class("suggested-action")
     dlg.set_default_response(Gtk.ResponseType.OK)
     box = dlg.get_content_area()
     box.set_spacing(8)
-    box.set_border_width(12)
-    box.add(Gtk.Label(label=label, xalign=0))
-    entry = Gtk.Entry(text=initial, activates_default=True)
+    box.set_border_width(16)
+    lbl = Gtk.Label(label=label, xalign=0)
+    lbl.get_style_context().add_class("dim-label")
+    box.add(lbl)
+    entry = Gtk.Entry(text=initial, activates_default=True, width_chars=32)
     box.add(entry)
     dlg.show_all()
     resp = dlg.run()
@@ -174,19 +227,11 @@ def ask_text(parent, title, label, initial=""):
 
 
 def human_size(n):
-    for unit in ("B", "KiB", "MiB", "GiB", "TiB"):
-        if n < 1024 or unit == "TiB":
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if n < 1000 or unit == "TB":
             return f"{n:.0f} {unit}" if unit == "B" else f"{n:.1f} {unit}"
-        n /= 1024.0
+        n /= 1000.0
     return str(n)
-
-
-def header_bar(window, title, subtitle=None):
-    hb = Gtk.HeaderBar(title=title, show_close_button=True)
-    if subtitle:
-        hb.set_subtitle(subtitle)
-    window.set_titlebar(hb)
-    return hb
 
 
 def icon_button(icon_name, tooltip, callback, *args):
@@ -194,3 +239,15 @@ def icon_button(icon_name, tooltip, callback, *args):
     b.set_tooltip_text(tooltip)
     b.connect("clicked", lambda *_a: callback(*args))
     return b
+
+
+def heading(text, css="heading"):
+    lbl = Gtk.Label(label=text, xalign=0)
+    lbl.get_style_context().add_class(css)
+    return lbl
+
+
+def dim(text, wrap=True):
+    lbl = Gtk.Label(label=text, xalign=0, wrap=wrap)
+    lbl.get_style_context().add_class("dim-label")
+    return lbl

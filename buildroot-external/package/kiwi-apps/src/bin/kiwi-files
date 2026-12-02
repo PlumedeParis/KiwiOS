@@ -7,8 +7,8 @@ import stat
 import sys
 
 sys.path.insert(0, "/usr/lib/kiwi")
-from kiwi_common import (Gdk, GdkPixbuf, Gio, GLib, Gtk, _, ask_text, error_dialog,  # noqa: E402
-                         human_size, icon_button, run_app, spawn)
+from kiwi_common import (Gdk, GdkPixbuf, Gio, GLib, Gtk, _, ask_text, confirm,  # noqa: E402
+                         error_dialog, human_size, icon_button, run_app, spawn)
 
 ICON_SIZE = 48
 TEXT_TYPES = ("text/", "application/json", "application/xml", "application/x-shellscript")
@@ -50,7 +50,7 @@ class Files(Gtk.ApplicationWindow):
             it = Gtk.MenuItem(label=label)
             it.connect("activate", lambda _w, c=cb: c())
             menu.append(it)
-        hid = Gtk.CheckMenuItem(label=_("Show hidden files"))
+        hid = Gtk.CheckMenuItem(label=_("Show Hidden Files"))
         hid.connect("toggled", self.toggle_hidden)
         menu.append(hid)
         menu.show_all()
@@ -75,7 +75,7 @@ class Files(Gtk.ApplicationWindow):
         sw.add(self.view)
         right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         right.pack_start(sw, True, True, 0)
-        self.status = Gtk.Label(xalign=0, margin=4)
+        self.status = Gtk.Label(xalign=0, margin=6)
         self.status.get_style_context().add_class("dim-label")
         right.pack_start(self.status, False, False, 0)
         paned.pack2(right, True, False)
@@ -93,12 +93,12 @@ class Files(Gtk.ApplicationWindow):
                                  ("Downloads", _("Downloads"), "folder-download-symbolic"),
                                  ("Pictures", _("Pictures"), "folder-pictures-symbolic")):
             places.append((icon, label, os.path.join(home, sub)))
-        places += [("drive-harddisk-symbolic", _("File System"), "/"),
-                   ("folder-symbolic", _("Temporary files"), "/tmp")]
+        places += [("drive-harddisk-symbolic", _("Computer"), "/"),
+                   ("folder-symbolic", _("Temporary Files"), "/tmp")]
         for icon, label, path in places:
             row = Gtk.ListBoxRow()
             row.path = path
-            box = Gtk.Box(spacing=8, border_width=6)
+            box = Gtk.Box(spacing=10, border_width=4)
             box.add(Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.MENU))
             box.add(Gtk.Label(label=label, xalign=0))
             row.add(box)
@@ -114,7 +114,7 @@ class Files(Gtk.ApplicationWindow):
     def navigate(self, path, record=True):
         path = os.path.abspath(path)
         if not os.path.isdir(path):
-            error_dialog(self, _("Error"), f"{path}")
+            error_dialog(self, _("Error"), path)
             return
         if record and self.cwd and self.cwd != path:
             self.history.append(self.cwd)
@@ -172,7 +172,7 @@ class Files(Gtk.ApplicationWindow):
             key = ("0" if is_dir else "1") + name.lower()
             self.store.append([name, path, is_dir, self.icon_for(path, is_dir), key])
             count += 1
-        self.status.set_text(f"{count} {_('items')}")
+        self.status.set_text(f"{count} {_('item') if count == 1 else _('items')}")
 
     # ----------------------------------------------------------------- actions
     def selected_paths(self):
@@ -203,7 +203,7 @@ class Files(Gtk.ApplicationWindow):
             spawn("kiwi-edit", path)
 
     def new_folder(self):
-        name = ask_text(self, _("New Folder"), _("Folder name:"))
+        name = ask_text(self, _("New Folder"), _("Folder name"))
         if name:
             try:
                 os.mkdir(os.path.join(self.cwd, name))
@@ -216,7 +216,7 @@ class Files(Gtk.ApplicationWindow):
         if len(paths) != 1:
             return
         old = paths[0]
-        name = ask_text(self, _("Rename"), _("New name:"), os.path.basename(old))
+        name = ask_text(self, _("Rename"), _("New name"), os.path.basename(old), action=_("Rename"))
         if name:
             try:
                 os.rename(old, os.path.join(os.path.dirname(old), name))
@@ -228,14 +228,9 @@ class Files(Gtk.ApplicationWindow):
         paths = self.selected_paths()
         if not paths:
             return
-        dlg = Gtk.MessageDialog(transient_for=self, modal=True,
-                                message_type=Gtk.MessageType.WARNING,
-                                buttons=Gtk.ButtonsType.OK_CANCEL,
-                                text=_("Delete permanently?"))
-        dlg.format_secondary_text("\n".join(os.path.basename(p) for p in paths[:10]))
-        ok = dlg.run() == Gtk.ResponseType.OK
-        dlg.destroy()
-        if not ok:
+        names = ", ".join(os.path.basename(p) for p in paths[:5]) + ("…" if len(paths) > 5 else "")
+        if not confirm(self, _("Delete permanently?"), f"{names}\n\n{_('This cannot be undone.')}",
+                       _("Delete"), destructive=True):
             return
         for p in paths:
             try:

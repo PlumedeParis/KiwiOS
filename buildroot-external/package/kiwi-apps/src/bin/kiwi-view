@@ -26,7 +26,7 @@ class Viewer(Gtk.ApplicationWindow):
         nav = Gtk.Box()
         nav.get_style_context().add_class("linked")
         nav.add(icon_button("go-previous-symbolic", _("Previous") + " (←)", self.step, -1))
-        nav.add(icon_button("go-next-symbolic", _("Next") + " (→)", self.step, 1))
+        nav.add(icon_button("go-next-symbolic", _("Next Image") + " (→)", self.step, 1))
         self.hb.pack_start(nav)
         self.hb.pack_end(icon_button("object-rotate-right-symbolic", _("Rotate") + " (R)", self.rotate))
         zoom = Gtk.Box()
@@ -37,8 +37,17 @@ class Viewer(Gtk.ApplicationWindow):
         self.hb.pack_end(zoom)
 
         self.image = Gtk.Image()
-        self.placeholder = Gtk.Label(label=_("Open an image to start"))
-        self.placeholder.get_style_context().add_class("dim-label")
+        self.placeholder = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8,
+                                   valign=Gtk.Align.CENTER, halign=Gtk.Align.CENTER)
+        ph_icon = Gtk.Image.new_from_icon_name("image-x-generic-symbolic", Gtk.IconSize.DIALOG)
+        ph_icon.set_pixel_size(64)
+        ph_icon.get_style_context().add_class("dim-label")
+        ph_title = Gtk.Label(label=_("No image open"))
+        ph_title.get_style_context().add_class("title-2")
+        ph_text = Gtk.Label(label=_("Open an image to view it."))
+        ph_text.get_style_context().add_class("dim-label")
+        for w in (ph_icon, ph_title, ph_text):
+            self.placeholder.add(w)
         self.scroller = Gtk.ScrolledWindow()
         self.scroller.add(self.image)
         self.stack = Gtk.Stack()

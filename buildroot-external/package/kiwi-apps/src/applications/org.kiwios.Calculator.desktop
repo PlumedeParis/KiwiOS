@@ -2,10 +2,11 @@
 Type=Application
 Name=Calculator
 Name[fr]=Calculatrice
-Comment=Perform calculations
-Comment[fr]=Effectuer des calculs
+Comment=Do quick calculations
+Comment[fr]=Faire des calculs rapides
 Exec=kiwi-calc
 Icon=kiwi-calc
 Categories=Utility;Calculator;
+Keywords=math;arithmetic;
+Keywords[fr]=calcul;maths;
 StartupNotify=false
-

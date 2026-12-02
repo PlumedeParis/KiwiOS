@@ -2,10 +2,12 @@
 Type=Application
 Name=Files
 Name[fr]=Fichiers
-Comment=Browse and manage your files
-Comment[fr]=Parcourir et gérer vos fichiers
+Comment=Browse and organise your files
+Comment[fr]=Parcourir et organiser vos fichiers
 Exec=kiwi-files %U
 Icon=kiwi-files
 Categories=System;FileManager;Utility;
+Keywords=folder;directory;explorer;
+Keywords[fr]=dossier;répertoire;explorateur;
 StartupNotify=false
 MimeType=inode/directory;

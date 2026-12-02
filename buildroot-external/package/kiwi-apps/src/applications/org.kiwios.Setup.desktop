@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Welcome
+Name[fr]=Bienvenue
+Comment=Set up language, keyboard and network
+Comment[fr]=Configurer la langue, le clavier et le réseau
+Exec=kiwi-setup
+Icon=kiwi-logo
+Categories=System;
+Keywords=setup;first run;
+Keywords[fr]=configuration;
+StartupNotify=false
+NoDisplay=true
