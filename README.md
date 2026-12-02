@@ -14,7 +14,7 @@ great in **VirtualBox** and **QEMU**.
 
 | | |
 |---|---|
-| **ISO size** | ~70 MB (target < 300 MB) |
+| **ISO size** | ~72 MB (target < 300 MB) |
 | **RAM** | runs with 512 MB, 1 GB recommended |
 | **Boot** | GRUB (BIOS + UEFI) → desktop in a few seconds |
 | **Base** | Buildroot 2026.02 LTS · Linux 6.18 LTS · glibc · BusyBox init |
@@ -23,9 +23,18 @@ great in **VirtualBox** and **QEMU**.
 
 ## Screenshots
 
-![Kiwi OS desktop with the welcome window](docs/screenshots/desktop.png)
+![Kiwi OS desktop](docs/screenshots/desktop-welcome.png)
 
-_Kiwi OS 1.0.0 in QEMU: labwc + Waybar panel, wallpaper and the welcome app._
+| | |
+|---|---|
+| <img src="docs/screenshots/grub-menu.png" width="420" alt="Boot menu (BIOS & UEFI)"><br>Boot menu (BIOS & UEFI) | <img src="docs/screenshots/launcher.png" width="420" alt="App launcher (Super key)"><br>App launcher (Super key) |
+| <img src="docs/screenshots/terminal-kiwi-info.png" width="420" alt="Terminal with kiwi-info"><br>Terminal with kiwi-info | <img src="docs/screenshots/files.png" width="420" alt="Files"><br>Files |
+| <img src="docs/screenshots/text-editor.png" width="420" alt="Text Editor"><br>Text Editor | <img src="docs/screenshots/image-viewer.png" width="420" alt="Image Viewer"><br>Image Viewer |
+| <img src="docs/screenshots/calculator.png" width="420" alt="Calculator"><br>Calculator | <img src="docs/screenshots/system-monitor.png" width="420" alt="System Monitor"><br>System Monitor |
+| <img src="docs/screenshots/settings-keyboard.png" width="420" alt="Settings: keyboard layout"><br>Settings: keyboard layout | <img src="docs/screenshots/web-browser.png" width="420" alt="Web browser (NetSurf)"><br>Web browser (NetSurf) |
+| <img src="docs/screenshots/power-menu.png" width="420" alt="Power menu"><br>Power menu |
+
+_Kiwi OS 1.0.0 running in QEMU (1280×800)._
 
 ## Features
 
