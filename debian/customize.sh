@@ -35,7 +35,8 @@ sed -i "s|^Signed-By: .*|Signed-By: $ft_key|" /etc/apt/sources.list.d/fasttrack.
 apt_get update
 # shellcheck disable=SC2086
 apt_get install $pkgs virtualbox-guest-utils virtualbox-guest-x11 modemmanager-
-for f in /etc/pam.d/login /usr/sbin/greetd /usr/bin/firefox-esr /usr/bin/flatpak; do
+for f in /etc/pam.d/login /usr/sbin/greetd /usr/bin/firefox-esr /usr/bin/flatpak \
+         /usr/lib/x86_64-linux-gnu/libgtk-session-lock.so.0 /usr/lib/x86_64-linux-gnu/libgtk-layer-shell.so.0; do
 	[ -e "$f" ] || { echo "missing after install: $f" >&2; exit 1; }
 done
 apt_get autoremove --purge
@@ -102,6 +103,16 @@ put "$LITE/etc/xdg" /etc/xdg
 install -m 0644 "$LITE/etc/fonts/local.conf" /etc/fonts/local.conf
 install -D -m 0644 "$LITE/etc/gtk-3.0/settings.ini" /etc/gtk-3.0/settings.ini
 install -m 0644 "$LITE/usr/share/applications/foot.desktop" /usr/share/applications/foot.desktop
+# Start menu: hide technical entries and call the browser "Firefox". Copies in
+# /usr/local/share/applications take precedence and survive package updates.
+install -d /usr/local/share/applications
+for f in footclient foot-server htop; do
+	[ -f "/usr/share/applications/$f.desktop" ] || continue
+	sed '/^\[Desktop Entry\]/a NoDisplay=true' "/usr/share/applications/$f.desktop" \
+		> "/usr/local/share/applications/$f.desktop"
+done
+sed -e 's/^Name=Firefox ESR$/Name=Firefox/' -e 's/^Name\[\(.*\)\]=Firefox ESR$/Name[\1]=Firefox/' \
+	/usr/share/applications/firefox-esr.desktop > /usr/local/share/applications/firefox-esr.desktop
 for f in kiwi-appearance kiwi-l10n kiwi-pin kiwi-kbd-indicator kiwi-network-status kiwi-info \
          kiwi-autoresize kiwi-launcher; do
 	install -m 0755 "$LITE/usr/bin/$f" "/usr/bin/$f"

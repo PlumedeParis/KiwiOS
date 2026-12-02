@@ -78,6 +78,17 @@ gtk-overlay-scrolling=1
 gtk-decoration-layout=:minimize,maximize,close
 gtk-enable-event-sounds=0
 EOF
+	# GTK 4 and libadwaita apps (Kiwi OS 2 Store apps) follow the same style
+	mkdir -p "$CONF_DIR/gtk-4.0"
+	printf '[Settings]\ngtk-application-prefer-dark-theme=%s\ngtk-font-name=Inter 10\ngtk-decoration-layout=:minimize,maximize,close\n' \
+		"$dark" > "$CONF_DIR/gtk-4.0/settings.ini"
+	if command -v gsettings >/dev/null 2>&1; then
+		scheme=prefer-dark; [ "$dark" = 0 ] && scheme=default
+		gsettings set org.gnome.desktop.interface color-scheme "$scheme" 2>/dev/null
+		accent=$KIWI_ACCENT; [ "$accent" = graphite ] && accent=slate
+		gsettings set org.gnome.desktop.interface accent-color "$accent" 2>/dev/null
+		gsettings set org.gnome.desktop.interface font-name "Inter 10" 2>/dev/null
+	fi
 	ln -sf "/usr/share/themes/$labwc/openbox-3/themerc" "$CONF_DIR/labwc/themerc-override"
 	printf '@import "%s/%s/waybar.css";\n' "$THEMES" "$tdir" > "$CONF_DIR/waybar/style.css"
 	cp "$THEMES/$KIWI_STYLE/foot.ini" "$CONF_DIR/foot/colors.ini"

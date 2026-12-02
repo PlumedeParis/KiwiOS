@@ -110,7 +110,7 @@ class AppCard(Gtk.FlowBoxChild):
         self.summary = app["fr"] if is_french() else app["en"]
         box = Gtk.Box(spacing=14)
         box.get_style_context().add_class("store-card")
-        box.set_size_request(400, -1)
+        box.set_size_request(440, -1)
         icon = Gtk.Image()
         try:
             pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(f"{STORE}/icons/{app['id']}.png", 56, 56, True)
@@ -189,6 +189,7 @@ class Store(Gtk.ApplicationWindow):
 
         hb = Gtk.HeaderBar(show_close_button=True)
         self.set_titlebar(hb)
+        self.set_title(t("Kiwi Store"))     # again: the header bar has a custom title widget
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE, transition_duration=120)
         hb.set_custom_title(Gtk.StackSwitcher(stack=self.stack))
         self.search = Gtk.SearchEntry(placeholder_text=t("Search apps"), width_chars=22)
@@ -237,7 +238,7 @@ class Store(Gtk.ApplicationWindow):
             title = heading(cat["fr"] if is_french() else cat["en"], "title-2")
             title.set_margin_top(14)
             flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, column_spacing=12, row_spacing=12,
-                               min_children_per_line=1, max_children_per_line=3, homogeneous=True)
+                               min_children_per_line=1, max_children_per_line=1, homogeneous=True)
             for a in apps:
                 card = AppCard(self, a)
                 self.cards[a["id"]] = card
@@ -472,4 +473,5 @@ class Store(Gtk.ApplicationWindow):
 
 
 if __name__ == "__main__":
+    GLib.set_application_name(t("Kiwi Store"))      # shown in the taskbar
     sys.exit(run_app(Store, "org.kiwios.Store", CSS))

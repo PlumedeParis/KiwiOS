@@ -19,7 +19,8 @@ export XDG_DATA_DIRS="$HOME/.local/share/flatpak/exports/share:/var/lib/flatpak/
 # Software rendering works on every virtual graphics card (VirtualBox,
 # QEMU, VMware) and is fast enough for a 2D desktop. Create
 # /etc/kiwi/hardware-graphics to use the GPU instead.
-[ -e /etc/kiwi/hardware-graphics ] || export WLR_RENDERER=pixman
+# GTK 4 apps draw text wrongly with emulated OpenGL: use software drawing too.
+[ -e /etc/kiwi/hardware-graphics ] || export WLR_RENDERER=pixman GSK_RENDERER=cairo
 grep -qw nomodeset /proc/cmdline && export WLR_NO_HARDWARE_CURSORS=1
 
 # language: system default, then the user's choice

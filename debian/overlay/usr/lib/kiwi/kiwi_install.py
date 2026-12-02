@@ -230,13 +230,6 @@ class Installer:
         self.sh("update-grub", chroot=True)
 
 
-def eject_disc():
-    disk = _medium_disk()
-    subprocess.run(["umount", "-l", MEDIUM], capture_output=True)
-    if disk:
-        subprocess.run(["eject", disk], capture_output=True)
-
-
 def main(argv):
     import argparse
     ap = argparse.ArgumentParser(description="Install Kiwi OS on a hard disk (erases the disk).")

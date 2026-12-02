@@ -21,6 +21,9 @@ LANG=en_US.UTF-8
 [ -r /var/lib/kiwi/oobe/lang ] && LANG=$(cat /var/lib/kiwi/oobe/lang)
 export LANG
 
+# Messages go to a log file, not over the screen (tty1).
+exec >"${XDG_RUNTIME_DIR:-/tmp}/kiwi-greeter.log" 2>&1
+
 if [ -d /run/live/medium ]; then
 	exec cage -s -- sudo -n /usr/libexec/kiwi/installer-session
 elif [ ! -e /var/lib/kiwi/oobe-done ]; then

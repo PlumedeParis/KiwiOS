@@ -45,8 +45,8 @@ T = {
     "copy": "Copie des fichiers…", "configure": "Configuration du système…",
     "bootloader": "Installation du démarrage…", "done": "Terminé",
     "Kiwi OS is installed": "Kiwi OS est installé",
-    "Remove the installation disc, then restart. Your computer will restart by itself in {n} seconds.":
-        "Retirez le disque d’installation, puis redémarrez. L’ordinateur redémarrera tout seul dans {n} secondes.",
+    "Your computer will restart in {n} seconds. You do not need to remove the installation disc: it starts Kiwi OS from the hard disk by itself.":
+        "L’ordinateur va redémarrer dans {n} secondes. Inutile de retirer le disque d’installation : il démarre Kiwi OS depuis le disque dur tout seul.",
     "After restarting, you will create your account.": "Après le redémarrage, vous créerez votre compte.",
     "The installation failed": "L’installation a échoué",
     "Erase this disk?": "Effacer ce disque ?",
@@ -77,6 +77,7 @@ class InstallerWindow(Gtk.Window):
     def __init__(self):
         super().__init__(title="Kiwi OS")
         self.set_decorated(False)          # full screen in cage: no title bar or close button
+        self.page = None
         self.disk = None
         overlay = Gtk.Overlay()
         self.add(overlay)
@@ -346,8 +347,9 @@ class InstallerWindow(Gtk.Window):
         return False
 
     def tick(self):
-        self.done_text.set_text(t("Remove the installation disc, then restart. Your computer will restart by "
-                                  "itself in {n} seconds.").format(n=self.countdown))
+        self.done_text.set_text(t("Your computer will restart in {n} seconds. You do not need to remove the "
+                                  "installation disc: it starts Kiwi OS from the hard disk by itself.")
+                                .format(n=self.countdown))
         if self.countdown <= 0:
             self.restart()
             return False
@@ -355,7 +357,9 @@ class InstallerWindow(Gtk.Window):
         return True
 
     def restart(self):
-        kiwi_install.eject_disc()
+        # Do not eject the disc: this live system still runs from it, and
+        # ejecting it hangs the restart. The disc's boot menu starts the
+        # installed system from the hard disk by itself.
         subprocess.Popen(["systemctl", "reboot"])
 
 

@@ -5,6 +5,7 @@
     vmctl.py SOCKET keys KEY [KEY...]      press keys, e.g. ret, tab, ctrl-alt-f2, shift-a
     vmctl.py SOCKET type "some text"       type text (US keyboard layout)
     vmctl.py SOCKET click X Y [WIDTH HEIGHT]  left click at screen pixel X,Y (needs -device usb-tablet)
+    vmctl.py SOCKET reset                  hard reset (like the reset button)
     vmctl.py SOCKET quit                   stop the VM
 
 Used by the automated tests and to take the screenshots in docs/screenshots.
@@ -99,6 +100,8 @@ def main(argv):
         type_text(q, " ".join(args))
     elif op == "click":
         click(q, *map(int, args))
+    elif op == "reset":
+        q.cmd("system_reset")
     elif op == "quit":
         q.cmd("quit")
     else:
