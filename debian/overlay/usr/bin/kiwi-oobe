@@ -352,17 +352,28 @@ class Oobe(Gtk.Window):
             self.tz_list.add(r)
             if zone == self.state["timezone"]:
                 selected = r
-        self.tz_list.set_filter_func(
-            lambda r: self.tz_search.get_text().lower().replace(" ", "") in
-            (r.label + r.key).lower().replace(" ", "").replace("_", ""))
-        self.tz_search.connect("search-changed", lambda *_a: self.tz_list.invalidate_filter())
+        def tz_match(r):
+            q = self.tz_search.get_text().lower().replace(" ", "").replace("_", "")
+            return q in (r.label + r.key).lower().replace(" ", "").replace("_", "")
+
+        def on_search(*_a):
+            self.tz_list.invalidate_filter()
+            shown = [r for r in self.tz_list.get_children() if tz_match(r)]
+            if len(shown) == 1:                       # one result: choose it
+                self.tz_list.select_row(shown[0])
+
+        self.tz_list.set_filter_func(tz_match)
+        self.tz_search.connect("search-changed", on_search)
         self.tz_list.connect("row-selected", lambda _l, r: r and self.state.__setitem__("timezone", r.key))
         sw = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER, min_content_height=240)
         sw.add(self.tz_list)
         if selected:
             self.tz_list.select_row(selected)
-            GLib.timeout_add(200, lambda: (sw.get_vadjustment().set_value(
-                max(0, selected.get_allocation().y - 90)), False)[1])
+
+            def scroll_to_selected(row, alloc):
+                row.disconnect(handler)               # once, when the list is laid out
+                GLib.idle_add(lambda: sw.get_vadjustment().set_value(max(0, alloc.y - 90)) and False)
+            handler = selected.connect("size-allocate", scroll_to_selected)
         return self.frame(t("Time zone"), t("Choose where you are, to show the right time."), self.tz_search, sw)
 
     def page_account(self):
