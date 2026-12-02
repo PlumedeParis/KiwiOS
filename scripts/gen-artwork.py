@@ -527,8 +527,10 @@ def make_boot_images():
         if f.endswith(".png"):
             os.unlink(os.path.join(g, f))
     svg_to_png(os.path.join(logo, "kiwi-lockup-light.svg"), os.path.join(g, "logo.png"), h=44)
-    run("convert", "-size", "8x8", f"xc:{C('gray-700')}", os.path.join(g, "select_c.png"))
-    run("convert", "-size", "8x8", f"xc:{C('gray-900')}", os.path.join(g, "terminal_c.png"))
+    # GRUB only reads RGB(A) PNGs: force 32-bit output (ImageMagick writes
+    # single-colour images as palette PNGs otherwise).
+    run("convert", "-size", "8x8", f"xc:{C('gray-700')}", "PNG32:" + os.path.join(g, "select_c.png"))
+    run("convert", "-size", "8x8", f"xc:{C('gray-900')}", "PNG32:" + os.path.join(g, "terminal_c.png"))
     # system logo PNGs (about pages, greeter)
     k = os.path.join(OVL, "usr/share/kiwi")
     for f in ("kiwi-lockup-light.svg", "kiwi-lockup-dark.svg", "kiwi-monogram.svg"):
@@ -558,6 +560,9 @@ def main():
     for base in (os.path.join(EXT, "package/kiwi-apps/src/icons"), os.path.join(OVL, "usr/share/kiwi"),
                  BOARD):
         for dp, _dn, fn in os.walk(base):
+            # GRUB needs RGBA PNGs: keep optipng away from the GRUB theme
+            if "grub" in dp:
+                continue
             pngs += [os.path.join(dp, f) for f in fn if f.endswith(".png")]
     if shutil.which("optipng") and pngs:
         subprocess.run(["optipng", "-quiet", "-o2", *pngs], check=False)

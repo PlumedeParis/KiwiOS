@@ -3,5 +3,6 @@
 if pidof fuzzel >/dev/null 2>&1; then
 	exec killall -q fuzzel
 fi
-# an empty prompt must be given on the command line: prompt="" in fuzzel.ini crashes fuzzel 1.15
-exec fuzzel --prompt "" --placeholder "$(kiwi-l10n 'Search applications')"
+# Note: fuzzel 1.15 crashes with an empty prompt in fuzzel.ini or with a
+# placeholder text, so the launcher uses a blank two-space prompt instead.
+exec fuzzel

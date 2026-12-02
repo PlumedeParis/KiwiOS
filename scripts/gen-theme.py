@@ -388,7 +388,7 @@ def fuzzel_ini(v):
     return f"""# Kiwi application launcher ({v}). {GENERATED}
 [main]
 font={TYPE['ui']}:size=11
-placeholder=Search applications
+prompt="  "
 icon-theme=Adwaita
 icons-enabled=yes
 terminal=foot -e
@@ -405,7 +405,6 @@ y-margin=44
 background={h(r['elevated'])}
 text={h(r['fg'])}
 prompt={h(r['fg-muted'])}
-placeholder={h(r['fg-muted'])}
 input={h(r['fg'])}
 match={h(r['accent-text'])}
 selection={h(r['accent'])}
@@ -465,7 +464,7 @@ terminal-box: "terminal_*.png"
 	width = 520
 	height = 44%
 	item_font = "Inter Regular 18"
-	selected_item_font = "Inter Medium 18"
+	selected_item_font = "Inter Regular 18"
 	item_color = "{r['fg-secondary']}"
 	selected_item_color = "{r['fg']}"
 	item_height = 42

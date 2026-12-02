@@ -4,7 +4,7 @@
 lock=$(kiwi-l10n "Lock"); logout=$(kiwi-l10n "Log out")
 restart=$(kiwi-l10n "Restart"); shutdown=$(kiwi-l10n "Shut down")
 choice=$(printf '%s\n%s\n%s\n%s\n' "$lock" "$logout" "$restart" "$shutdown" | \
-	fuzzel --dmenu --prompt "" --placeholder "$(kiwi-l10n Power)" --lines 4 --width 22 \
+	fuzzel --dmenu --prompt "$(kiwi-l10n Power)   " --lines 4 --width 24 \
 		--anchor top-right --x-margin 8 --y-margin 40) || exit 0
 case "$choice" in
 	"$lock") exec kiwi-lock ;;

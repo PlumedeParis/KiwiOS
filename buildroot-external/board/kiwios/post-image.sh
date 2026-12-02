@@ -49,7 +49,6 @@ RANGE="0x20-0x7E,0xA0-0x17F,0x2010-0x206F,0x2190-0x21FF,0x2500-0x259F"
 T="$STAGE/boot/grub/themes/kiwi"
 grub-mkfont -s 18 -r "$RANGE" -o "$T/inter_regular_18.pf2" "$FONTDIR/Inter-Regular.ttf"
 grub-mkfont -s 13 -r "$RANGE" -o "$T/inter_regular_13.pf2" "$FONTDIR/Inter-Regular.ttf"
-grub-mkfont -s 18 -r "$RANGE" -o "$T/inter_medium_18.pf2" "$FONTDIR/Inter-Medium.ttf"
 
 # 3. Hybrid ISO (BIOS El Torito + UEFI El Torito + isohybrid MBR/GPT) --------
 rm -f "$ISO"

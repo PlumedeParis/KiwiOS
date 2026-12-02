@@ -20,7 +20,7 @@ terminal-box: "terminal_*.png"
 	width = 520
 	height = 44%
 	item_font = "Inter Regular 18"
-	selected_item_font = "Inter Medium 18"
+	selected_item_font = "Inter Regular 18"
 	item_color = "#A3AAB3"
 	selected_item_color = "#E9EBEE"
 	item_height = 42
