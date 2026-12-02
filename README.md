@@ -3,17 +3,63 @@
   <img src="artwork/logo/kiwi-lockup-light.svg#gh-dark-mode-only" height="56" alt="Kiwi OS">
 </p>
 
-<p align="center">A small, fast Linux desktop that runs from memory.</p>
+<p align="center">A simple, private desktop for your virtual machines.</p>
 
-Kiwi OS is a lightweight live operating system built with
-[Buildroot](https://buildroot.org): Linux 6.18, glibc, BusyBox and a quiet
-Wayland desktop. It boots from a single ~80 MB ISO on BIOS or UEFI, copies
-itself into memory and is ready in a few seconds. It is designed to run well in
-VirtualBox and QEMU, even with 512 MB of RAM.
+Kiwi OS comes in two editions:
 
-![Kiwi OS desktop](docs/screenshots/desktop.png)
+| | **Kiwi OS 2** | **Kiwi OS Lite** |
+|---|---|---|
+| Works like | Windows in a virtual machine: install once, it keeps your files, apps and settings | A live disc: nothing is installed, nothing is kept |
+| Download | `kiwios-2.x-x86_64.iso`, about 740 MB | `kiwios-1.x-x86_64.iso`, about 80 MB |
+| Base | Debian 13 "trixie" | Buildroot |
+| Browser | Firefox (DuckDuckGo, uBlock Origin, tracking protection) | NetSurf |
+| Apps | Kiwi Store: install and remove apps (Debian and Flathub) | Built-in apps only |
+| First start | Creates your account (name, password, language, time zone) | Language and keyboard |
+| Memory | 2 GB minimum, 4 GB recommended | 512 MB minimum |
+| Build | `make full` | `make iso` |
 
-## At a glance
+## Kiwi OS 2
+
+**Install it in VirtualBox: see [docs/INSTALL.md](docs/INSTALL.md).**
+
+- **Installer.** Boot the ISO in a virtual machine with a virtual hard disk
+  (32 GB recommended): choose the language and the disk, click Install. Five
+  minutes later Kiwi OS starts from its own disk. Only the virtual disk is
+  touched, never your real computer.
+- **First start, like a new PC.** Language, keyboard layout, time zone, then
+  your account: name, user name, password and computer name. The account is
+  an administrator.
+- **Login and lock screens** with your password; Log out, Restart and Shut down
+  from the Start menu or the login screen.
+- **Firefox** with DuckDuckGo, uBlock Origin, strict tracking protection, no
+  telemetry or sponsored content, and Private windows.
+- **Kiwi Store.** 22 hand-picked apps in 7 categories (Discord, Telegram,
+  Spotify, VLC, LibreOffice, GIMP, Steam, Minecraft via Prism Launcher, VS
+  Code...). Install, open and remove them in one click, with progress; install
+  all updates from the Updates tab. Apps come from Debian and Flathub.
+- **Automatic security updates** (can be turned off during the first start).
+- **The Kiwi desktop**: taskbar, Start menu, Files, Text Editor, Image Viewer,
+  Calculator, System Monitor, Screenshot and Settings, in English and French.
+- **VirtualBox integration**: mouse integration, automatic screen resize,
+  shared clipboard, shared folders.
+
+### How it works
+
+The ISO is a live Debian system (`live-boot`) that starts the installer in a
+full-screen kiosk (`greetd` + `cage`). The installer partitions the chosen disk
+(GPT: BIOS boot, EFI system, ext4 root), copies the system, and installs GRUB
+for both BIOS and UEFI. When the installed system starts for the first time,
+`greetd` runs the first-start setup, which creates the account through a small
+root helper, then logs in. After that, `greetd` shows the Kiwi login screen.
+The Store installs apps through a root helper that only accepts apps from its
+catalogue (`apt` for Debian apps, `flatpak` for Flathub apps). Details in
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## Kiwi OS Lite
+
+A small, fast live system that runs from memory.
+
+### At a glance
 
 | | |
 |---|---|
@@ -24,7 +70,7 @@ VirtualBox and QEMU, even with 512 MB of RAM.
 | **Look** | Inter typeface, neutral grays with one accent colour (7 to choose from); Dark, Light and High contrast |
 | **Languages** | English and French |
 
-## Screenshots
+### Screenshots
 
 | | |
 |---|---|
@@ -43,7 +89,7 @@ VirtualBox and QEMU, even with 512 MB of RAM.
 
 All screenshots are taken automatically in QEMU from the release ISO.
 
-## What's included
+### What's included
 
 - **Live system in memory.** The compressed system is copied to RAM at boot
   when there is room; nothing is written to your disk.
@@ -69,7 +115,7 @@ All screenshots are taken automatically in QEMU from the release ISO.
 - **VirtualBox integration.** VMSVGA graphics, mouse integration, automatic
   screen resize and shared clipboard.
 
-## Run in VirtualBox
+### Run in VirtualBox
 
 1. Download `kiwios-<version>-x86_64.iso` from the
    [Releases](../../releases) page.
@@ -90,7 +136,7 @@ The live session logs in automatically. The password for user `kiwi` is
 *Advanced options → Start with safe graphics*. More in
 [docs/VIRTUALBOX.md](docs/VIRTUALBOX.md).
 
-### QEMU
+#### QEMU
 
 ```sh
 qemu-system-x86_64 -enable-kvm -m 1024 -cdrom kiwios-<version>-x86_64.iso \
@@ -99,12 +145,31 @@ qemu-system-x86_64 -enable-kvm -m 1024 -cdrom kiwios-<version>-x86_64.iso \
 # UEFI: add -bios /usr/share/ovmf/OVMF.fd
 ```
 
-### USB stick
+#### USB stick
 
 The ISO is hybrid and can be written directly (this erases the stick):
 `sudo dd if=kiwios-<version>-x86_64.iso of=/dev/sdX bs=4M status=progress conv=fsync`
 
 ## Build from source
+
+### Kiwi OS 2
+
+Requirements: a Debian 13 or Ubuntu 24.04 host with root access, `mmdebstrap`,
+`squashfs-tools`, `xorriso`, `mtools`, `grub-pc-bin`, `grub-efi-amd64-bin`,
+about 15 GB of free disk space and an internet connection. A build takes
+about 20 minutes.
+
+```sh
+make full          # out/kiwios-full.iso and its .sha256
+make full-repack   # only rebuild the ISO after changing debian/grub/grub.cfg
+```
+
+Everything specific to Kiwi OS 2 is in [`debian/`](debian): the package list,
+the build script, the script that configures the system, the boot menu, and
+the files added to the system (`debian/overlay`). The desktop apps and themes
+are shared with Kiwi OS Lite.
+
+### Kiwi OS Lite
 
 Requirements: a Linux host (Debian or Ubuntu shown), about 30 GB of free disk
 space and 1–3 hours for the first build.
@@ -114,7 +179,7 @@ sudo apt-get install -y build-essential bc cpio rsync unzip file wget git python
      grub-common grub-pc-bin grub-efi-amd64-bin xorriso mtools \
      qemu-system-x86 ovmf                      # QEMU and OVMF only for testing
 git clone https://github.com/PlumedeParis/KiwiOS.git && cd KiwiOS
-make iso      # builds out/kiwios.iso and out/kiwios.iso.sha256
+make iso      # builds out/kiwios.iso and out/kiwios.iso.sha256 (Kiwi OS Lite)
 make test     # headless boot tests in QEMU (BIOS, UEFI, 512 MB)
 make qemu     # try it in a QEMU window
 ```
@@ -127,7 +192,7 @@ make qemu     # try it in a QEMU window
 | `make br-<package>-rebuild` | Rebuild one Buildroot package |
 | `make clean` | Remove the build output |
 
-### Continuous integration and releases
+#### Continuous integration and releases
 
 `.github/workflows/build.yml` builds the ISO on pull requests, manual runs and
 `v*` tags. It checks that the theme files match the tokens, boots the ISO in
@@ -148,7 +213,8 @@ Makefile                    make iso, make test, make theme, make artwork
 VERSION, CHANGELOG.md       release version and history
 design/tokens.json          design tokens (single source of truth)
 artwork/                    logo, icons and wallpaper previews (generated)
-buildroot-external/         Buildroot external tree
+debian/                     Kiwi OS 2: package list, build and configure scripts, boot menu, overlay
+buildroot-external/         Kiwi OS Lite: Buildroot external tree (also the shared Kiwi apps)
   configs/kiwios_defconfig  system configuration
   board/kiwios/             kernel fragment, initramfs, GRUB menu and theme, build scripts
   overlay/                  files added to the system (session, themes, scripts, sounds, wallpapers)

@@ -4,6 +4,35 @@ All notable changes to Kiwi OS are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.0.0] - 2026-12-02
+
+Kiwi OS 2 is a new edition based on Debian 13 "trixie" that installs on a
+(virtual) hard disk and works like a full operating system. Kiwi OS Lite, the
+small live system, continues alongside it.
+
+### Added
+- Installer: boot the ISO, choose the language and the disk, click Install.
+  It partitions the disk (GPT), copies the system and sets up start-up for
+  both BIOS and UEFI. The disc's boot menu then starts the installed system by
+  itself, so the disc can stay in the drive.
+- First start, like a new PC: language, keyboard layout (applied at once),
+  time zone, then your account (name, user name, password, computer name) and
+  automatic security updates.
+- Login screen with your account and password; Restart and Shut down.
+- Firefox (ESR) as the web browser: DuckDuckGo, uBlock Origin, strict
+  tracking protection, no telemetry or sponsored content, the Kiwi start page.
+- Kiwi Store: 22 apps in 7 categories from Debian and Flathub, with Install,
+  Open and Remove buttons, progress, an Installed tab and an Updates tab that
+  installs all updates. Only administrators can install apps.
+- Automatic security updates (unattended-upgrades).
+- Boot splash while Kiwi OS starts.
+- `make full` builds the Kiwi OS 2 ISO.
+
+### Changed
+- Settings → About shows where Kiwi OS runs from (hard disk or installation
+  disc).
+- GTK 4 apps follow the Dark/Light style and the accent colour.
+
 ## [1.2.0] - 2026-12-02
 
 ### Added

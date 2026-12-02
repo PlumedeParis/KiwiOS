@@ -123,3 +123,63 @@ The root filesystem is compressed with zstd squashfs (~40 %).
 * Kernel: `make linux-menuconfig` (or edit `board/kiwios/linux.fragment`).
 * Desktop defaults: `overlay/etc/xdg/{labwc,waybar,foot,fuzzel}`, `overlay/etc/gtk-3.0/`.
 * Artwork: edit `artwork/*.svg`, run `make artwork`.
+
+## Kiwi OS 2 (Debian edition)
+
+Everything above describes Kiwi OS Lite. Kiwi OS 2 reuses its desktop (labwc,
+Waybar, the Kiwi apps and themes) on a Debian 13 base with systemd.
+
+### Build (`debian/build.sh`)
+
+1. `mmdebstrap` creates a minimal Debian trixie system (`build-debian/base.tar`).
+2. `debian/customize.sh` runs inside it: installs `debian/packages.list` and
+   the VirtualBox guest tools (Debian fasttrack), adds the Kiwi files, enables
+   the services, sets up Firefox policies, Flathub and the boot splash.
+3. The system is compressed into `live/filesystem.squashfs`; `grub-mkrescue`
+   makes a hybrid BIOS/UEFI ISO with the menu in `debian/grub/grub.cfg`.
+
+### Start-up
+
+| Situation | What `greetd` shows (`/usr/libexec/kiwi/greeter-session`) |
+|---|---|
+| Running from the ISO (`/run/live/medium`) | the installer, as root through `sudo` |
+| Installed, no account yet | the first-start setup (`kiwi-oobe`) |
+| Installed, account created | the login screen (`kiwi-greeter`) |
+
+Each runs full screen in `cage` as the `_greetd` user. After a successful
+login, `greetd` starts `kiwi-session` (labwc) for the user.
+
+The ISO's boot menu looks for `/etc/kiwi/installed` on every disk; when it
+finds an installed system, its first entry starts it (after 4 seconds).
+
+### Privileges
+
+The screens and the Store run as normal users. Three small root helpers do the
+privileged work, each allowed by `/etc/sudoers.d/kiwi` and each validating its
+input:
+
+| Helper | Who may run it | What it does |
+|---|---|---|
+| `installer-session` | `_greetd`, only from the ISO | runs the installer (`kiwi_install.py`) |
+| `oobe-helper` | `_greetd` | sets the keyboard; creates the first account, once |
+| `store-helper` | members of `sudo` (administrators) | installs or removes apps from the catalogue only; installs updates |
+
+### Installer (`kiwi_install.py`)
+
+GPT with a 1 MiB BIOS boot partition, a 512 MiB EFI system partition and an
+ext4 root; `unsquashfs` of the live system; `fstab` by UUID; live packages
+removed; `grub-install` for i386-pc and x86_64-efi (the removable path, so it
+starts without NVRAM entries); `update-grub`.
+
+### Kiwi Store
+
+`/usr/share/kiwi/store/catalog.json` lists the apps (id, name, category,
+source, Debian packages or Flatpak ref, size, descriptions in English and
+French); icons are in `/usr/share/kiwi/store/icons`. `store-helper` prints
+`PROGRESS`, `STATUS` and `ERROR` lines that the Store turns into progress bars.
+
+### Graphics
+
+Without 3D acceleration, labwc draws with `pixman` (software) and GTK 4 apps
+use their software renderer. Create `/etc/kiwi/hardware-graphics` to use the
+GPU (VirtualBox with *Enable 3D Acceleration*).

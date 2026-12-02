@@ -29,3 +29,16 @@ which the SIL Open Font License permits.
 | [Adwaita icon theme](https://gitlab.gnome.org/GNOME/adwaita-icon-theme) 3.37 | GNOME | LGPL-3.0 / CC-BY-SA 3.0 | System icons and cursor |
 | Adwaita GTK theme (base of the Kiwi GTK theme) | GNOME | LGPL-2.1+ | GTK widget geometry |
 | DejaVu fonts | DejaVu authors | Bitstream Vera licence | Fallback glyph coverage |
+
+## Kiwi OS 2
+
+Kiwi OS 2 is built from [Debian](https://www.debian.org) 13 packages, each
+under its own licence (see `/usr/share/doc/*/copyright` in the system). Firefox
+is a trademark of the Mozilla Foundation; Kiwi OS ships Debian's Firefox ESR
+package unchanged, with settings applied through Firefox's policy file.
+
+The app icons in the Kiwi Store (`debian/overlay/usr/share/kiwi/store/icons`)
+are the apps' own icons, as published on [Flathub](https://flathub.org)
+(fetched by `scripts/fetch-store-icons.py`). They belong to their projects and
+are used only to show which app is which. Apps from Flathub are packaged by
+their authors or the Flathub community, not by Kiwi OS.
