@@ -1,52 +1,52 @@
-# Kiwi OS GRUB theme - dark gray with kiwi-green accents
+# Kiwi OS GRUB theme. Generated from design/tokens.json by scripts/gen-theme.py - do not edit.
 title-text: ""
 desktop-image: "background.png"
 desktop-image-scale-method: "crop"
-desktop-color: "#1b1d1e"
-terminal-font: "DejaVu Sans Regular 16"
+desktop-color: "#0F1114"
+terminal-font: "Inter Regular 16"
 terminal-left: "10%"
 terminal-top: "10%"
 terminal-width: "80%"
 terminal-height: "80%"
+terminal-box: "terminal_*.png"
 
 + boot_menu {
-	left = 25%
-	top = 44%
-	width = 50%
-	height = 40%
-	item_font = "DejaVu Sans Regular 16"
-	selected_item_font = "DejaVu Sans Bold 16"
-	item_color = "#d8dde1"
-	selected_item_color = "#15170f"
-	item_height = 34
-	item_padding = 14
-	item_spacing = 6
+	left = 50%-260
+	top = 46%
+	width = 520
+	height = 42%
+	item_font = "Inter Regular 16"
+	selected_item_font = "Inter Medium 16"
+	item_color = "#A3AAB3"
+	selected_item_color = "#E9EBEE"
+	item_height = 38
+	item_padding = 18
+	item_spacing = 4
 	icon_width = 0
 	icon_height = 0
 	item_icon_space = 0
-	menu_pixmap_style = "menu_*.png"
 	selected_item_pixmap_style = "select_*.png"
 	scrollbar = false
 }
 
 + progress_bar {
 	id = "__timeout__"
-	left = 25%
-	top = 87%
-	width = 50%
-	height = 4
+	left = 50%-260
+	top = 90%
+	width = 520
+	height = 2
 	show_text = false
-	fg_color = "#8EE000"
-	bg_color = "#2b2e30"
-	border_color = "#2b2e30"
+	fg_color = "#3566EB"
+	bg_color = "#323840"
+	border_color = "#323840"
 }
 
 + label {
-	top = 90%
+	top = 93%
 	left = 0
 	width = 100%
 	align = "center"
-	color = "#8a9096"
-	font = "DejaVu Sans Regular 12"
-	text = "Kiwi OS @VERSION@   ·   Up/Down + Enter to choose   ·   E to edit   ·   C for a command line"
+	color = "#8B929C"
+	font = "Inter Regular 13"
+	text = "Use the arrow keys and Enter to choose. Press E to edit or C for a command line."
 }

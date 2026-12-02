@@ -6,6 +6,8 @@
 #   make test       -> headless QEMU boot test (BIOS + UEFI, serial console)
 #   make menuconfig / linux-menuconfig / savedefconfig
 #   make br-<target> -> any Buildroot target, e.g. make br-labwc-rebuild
+#   make theme      -> regenerate theme files from design/tokens.json
+#   make artwork    -> regenerate logo, wallpapers, icons (needs rsvg-convert)
 #   make clean / distclean
 
 SHELL        := /bin/bash
@@ -24,7 +26,7 @@ BR_MAKE := $(MAKE) -C $(BR_DIR) O=$(BUILD_DIR) BR2_EXTERNAL=$(EXTERNAL)
 
 .PHONY: all iso deps buildroot config menuconfig linux-menuconfig \
         busybox-menuconfig savedefconfig qemu qemu-uefi test clean \
-        distclean help artwork
+        distclean help artwork theme
 
 all: iso
 
@@ -62,7 +64,10 @@ savedefconfig: config
 br-%: config
 	$(BR_MAKE) $*
 
-artwork:
+theme:
+	python3 $(TOP)/scripts/gen-theme.py
+
+artwork: theme
 	$(TOP)/scripts/render-artwork.sh
 
 qemu:
