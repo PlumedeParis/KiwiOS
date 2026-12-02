@@ -133,6 +133,7 @@ def main():
         fcntl.flock(lockfile, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
         return 0
+    Gtk.init(sys.argv)
     add_css(FULLSCREEN_CSS)
     Locker().run()
     return 0

@@ -18,7 +18,7 @@
     "custom/power"
   ],
   "custom/apps": {
-    "format": "  {}",
+    "format": "󰀀  {}",
     "exec": "kiwi-l10n Applications",
     "interval": "once",
     "tooltip": false,
@@ -52,10 +52,10 @@
     "on-click": "kiwi-settings --page keyboard"
   },
   "network": {
-    "format-ethernet": "",
-    "format-wifi": "",
-    "format-linked": "",
-    "format-disconnected": "",
+    "format-ethernet": "󰀃",
+    "format-wifi": "󰀁",
+    "format-linked": "󰀃",
+    "format-disconnected": "󰀄",
     "tooltip-format-ethernet": "{ifname}  {ipaddr}",
     "tooltip-format-wifi": "{essid}  {ipaddr}",
     "tooltip-format-disconnected": "Offline",
@@ -74,7 +74,7 @@
     "on-click-right": "kiwi-settings --page sound"
   },
   "custom/power": {
-    "format": "",
+    "format": "󰀉",
     "tooltip": false,
     "on-click": "kiwi-power"
   }

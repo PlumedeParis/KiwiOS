@@ -78,7 +78,7 @@ class Calculator(Gtk.ApplicationWindow):
         self.expr_label.get_style_context().add_class("calc-expr")
         self.expr_label.get_style_context().add_class("dim-label")
         box.pack_start(self.expr_label, False, False, 0)
-        self.display = Gtk.Entry(xalign=1, text="0")
+        self.display = Gtk.Entry(xalign=1, text="0", can_focus=False, editable=False)
         self.display.get_style_context().add_class("calc-display")
         self.display.connect("activate", lambda *_a: self.press("="))
         box.pack_start(self.display, False, False, 0)

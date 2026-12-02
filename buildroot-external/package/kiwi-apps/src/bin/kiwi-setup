@@ -4,6 +4,7 @@
 
     kiwi-setup              show the setup
     kiwi-setup --first-run  show it only if it has not been completed yet
+    kiwi-setup --page N     open at screen N (0-3), e.g. for documentation
 """
 import os
 import re
@@ -12,9 +13,10 @@ import sys
 
 sys.path.insert(0, "/usr/lib/kiwi")
 import kiwi_common  # noqa: E402
-from kiwi_common import CONFIG_DIR, GLib, Gtk, _, dim, heading  # noqa: E402
+from kiwi_common import CONFIG_DIR, GLib, Gtk, _, dim, heading, rgb, token  # noqa: E402
 
 DONE_FLAG = os.path.join(CONFIG_DIR, "setup-done")
+START = 0
 LOCALE_CONF = os.path.join(CONFIG_DIR, "locale.conf")
 LABWC_ENV = os.path.join(GLib.get_user_config_dir(), "labwc", "environment")
 
@@ -83,12 +85,15 @@ class Setup(Gtk.ApplicationWindow):
         self.lang = self.start_lang
         env = read_env(LABWC_ENV)
         self.layout = (env.get("XKB_DEFAULT_LAYOUT", "us"), env.get("XKB_DEFAULT_VARIANT", ""))
-        self.page = 0
+        self.page = START
         self.hb = Gtk.HeaderBar(show_close_button=True)
         self.set_titlebar(self.hb)
         self.root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         self.add(self.root)
         self.build()
+
+    def after_show(self):
+        self.go(self.page, animate=False)      # show_all() made every button visible
 
     # -------------------------------------------------------------- layout
     def t(self, text):
@@ -122,13 +127,17 @@ class Setup(Gtk.ApplicationWindow):
         self.root.pack_end(foot, False, False, 0)
         self.root.show_all()
         self.go(self.page, animate=False)
+        GLib.idle_add(lambda: self.go(self.page, animate=False) and False)
 
     def frame(self, title, text, *widgets, icon=None):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8,
                       margin_start=48, margin_end=48, margin_top=36)
-        if icon:
+        if icon == "check":
+            img = self.check_mark()
+        elif icon:
             img = Gtk.Image.new_from_icon_name(icon, Gtk.IconSize.DIALOG)
             img.set_pixel_size(72)
+        if icon:
             img.set_halign(Gtk.Align.START)
             img.set_margin_bottom(12)
             box.add(img)
@@ -263,7 +272,29 @@ class Setup(Gtk.ApplicationWindow):
         return self.frame(self.t("All set"),
                           self.t("Press the Super key or click Applications to open an app. "
                                  "You can change these choices later in Settings."),
-                          *widgets, icon="emblem-ok-symbolic")
+                          *widgets, icon="check")
+
+    @staticmethod
+    def check_mark(size=72):
+        area = Gtk.DrawingArea()
+        area.set_size_request(size, size)
+
+        def draw(_w, cr):
+            import math
+            cr.set_source_rgb(*rgb(token("success")))
+            cr.arc(size / 2, size / 2, size / 2, 0, 2 * math.pi)
+            cr.fill()
+            cr.set_source_rgb(1, 1, 1)
+            cr.set_line_width(size * 0.09)
+            cr.set_line_cap(1)
+            cr.set_line_join(1)
+            cr.move_to(size * 0.29, size * 0.52)
+            cr.line_to(size * 0.44, size * 0.66)
+            cr.line_to(size * 0.72, size * 0.37)
+            cr.stroke()
+            return False
+        area.connect("draw", draw)
+        return area
 
     # -------------------------------------------------------------- finish
     def finish(self):
@@ -283,6 +314,10 @@ class Setup(Gtk.ApplicationWindow):
 
 
 if __name__ == "__main__":
+    if "--page" in sys.argv:
+        i = sys.argv.index("--page")
+        START = int(sys.argv[i + 1]) if i + 1 < len(sys.argv) else 0
+        del sys.argv[i:i + 2]
     if "--first-run" in sys.argv:
         if os.path.exists(DONE_FLAG):
             sys.exit(0)

@@ -316,6 +316,7 @@ tooltip label {{ color: {r['fg']}; }}
   transition: background-color {MOTION['fast-ms']}ms;
 }}
 #custom-apps {{ font-weight: 600; }}
+#network, #custom-volume, #custom-power {{ font-family: "Kiwi Icons", "{TYPE['ui']}"; font-size: 15px; }}
 #custom-apps:hover, #taskbar button:hover, #clock:hover, #custom-kbd:hover,
 #network:hover, #custom-volume:hover, #custom-power:hover {{ background: {r['hover']}; }}
 
@@ -390,7 +391,6 @@ def fuzzel_ini(v):
     return f"""# Kiwi application launcher ({v}). {GENERATED}
 [main]
 font={TYPE['ui']}:size=11
-prompt=""
 placeholder=Search applications
 icon-theme=Adwaita
 icons-enabled=yes
@@ -400,11 +400,9 @@ lines=10
 horizontal-pad=16
 vertical-pad=12
 inner-pad=10
-line-height=30
 layer=overlay
 anchor=top
 y-margin=44
-image-size-ratio=0.5
 
 [colors]
 background={h(r['elevated'])}
@@ -450,10 +448,8 @@ def grub_theme():
     logo_w = round(ratio * logo_h)
     return f"""# Kiwi OS GRUB theme. {GENERATED}
 title-text: ""
-desktop-image: "background.png"
-desktop-image-scale-method: "crop"
 desktop-color: "{PAL['gray-950']}"
-terminal-font: "Inter Regular 16"
+terminal-font: "Inter Regular 18"
 terminal-left: "10%"
 terminal-top: "10%"
 terminal-width: "80%"
@@ -461,21 +457,21 @@ terminal-height: "80%"
 terminal-box: "terminal_*.png"
 
 + image {{
-	left = 50%-{logo_w // 2}
-	top = 46%-{logo_h + 56}
+	left = 50%-260+18
+	top = 44%-{logo_h + 48}
 	file = "logo.png"
 }}
 
 + boot_menu {{
 	left = 50%-260
-	top = 46%
+	top = 44%
 	width = 520
-	height = 42%
-	item_font = "Inter Regular 16"
-	selected_item_font = "Inter Medium 16"
+	height = 44%
+	item_font = "Inter Regular 18"
+	selected_item_font = "Inter Medium 18"
 	item_color = "{r['fg-secondary']}"
 	selected_item_color = "{r['fg']}"
-	item_height = 38
+	item_height = 42
 	item_padding = 18
 	item_spacing = 4
 	icon_width = 0

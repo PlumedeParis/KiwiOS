@@ -356,18 +356,17 @@ def avatar(name, size=72):
 
     def draw(_w, cr):
         import math
+        import cairo
         r, g, b = rgb(TOKENS["palette"]["gray-600"])
         cr.set_source_rgb(r, g, b)
         cr.arc(size / 2, size / 2, size / 2, 0, 2 * math.pi)
         cr.fill()
-        layout = area.create_pango_layout(initial)
-        from gi.repository import Pango
-        layout.set_font_description(Pango.FontDescription(f"Inter SemiBold {int(size * 0.30)}"))
-        tw, th = layout.get_pixel_size()
+        cr.select_font_face("Inter", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_BOLD)
+        cr.set_font_size(size * 0.40)
+        ext = cr.text_extents(initial)
         cr.set_source_rgb(1, 1, 1)
-        cr.move_to((size - tw) / 2, (size - th) / 2)
-        from gi.repository import PangoCairo
-        PangoCairo.show_layout(cr, layout)
+        cr.move_to(size / 2 - ext.width / 2 - ext.x_bearing, size / 2 - ext.height / 2 - ext.y_bearing)
+        cr.show_text(initial)
         return False
     area.connect("draw", draw)
     return area

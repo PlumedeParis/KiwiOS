@@ -25,6 +25,7 @@ tooltip label { color: #E9EBEE; }
   transition: background-color 120ms;
 }
 #custom-apps { font-weight: 600; }
+#network, #custom-volume, #custom-power { font-family: "Kiwi Icons", "Inter"; font-size: 15px; }
 #custom-apps:hover, #taskbar button:hover, #clock:hover, #custom-kbd:hover,
 #network:hover, #custom-volume:hover, #custom-power:hover { background: #292F36; }
 

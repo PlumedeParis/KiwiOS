@@ -134,6 +134,7 @@ class Greeter(Gtk.Window):
 
 
 def main():
+    Gtk.init(sys.argv)
     add_css(FULLSCREEN_CSS)
     win = Greeter()
     win.connect("destroy", Gtk.main_quit)

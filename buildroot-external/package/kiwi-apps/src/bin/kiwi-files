@@ -73,8 +73,13 @@ class Files(Gtk.ApplicationWindow):
         self.view.connect("key-press-event", self.on_key)
         sw = Gtk.ScrolledWindow()
         sw.add(self.view)
+        self.empty = Gtk.Label(label=_("This folder is empty"))
+        self.empty.get_style_context().add_class("dim-label")
+        self.content = Gtk.Stack()
+        self.content.add_named(sw, "items")
+        self.content.add_named(self.empty, "empty")
         right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
-        right.pack_start(sw, True, True, 0)
+        right.pack_start(self.content, True, True, 0)
         self.status = Gtk.Label(xalign=0, margin=6)
         self.status.get_style_context().add_class("dim-label")
         right.pack_start(self.status, False, False, 0)
@@ -162,6 +167,7 @@ class Files(Gtk.ApplicationWindow):
             names = os.listdir(self.cwd)
         except OSError as e:
             self.status.set_text(str(e))
+            self.content.set_visible_child_name("items")
             return
         count = 0
         for name in names:
@@ -173,6 +179,7 @@ class Files(Gtk.ApplicationWindow):
             self.store.append([name, path, is_dir, self.icon_for(path, is_dir), key])
             count += 1
         self.status.set_text(f"{count} {_('item') if count == 1 else _('items')}")
+        self.content.set_visible_child_name("items" if count else "empty")
 
     # ----------------------------------------------------------------- actions
     def selected_paths(self):

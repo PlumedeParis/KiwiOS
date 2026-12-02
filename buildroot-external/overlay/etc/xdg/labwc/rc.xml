@@ -9,7 +9,7 @@
     <reuseOutputMode>yes</reuseOutputMode>
   </core>
 
-  <placement><policy>automatic</policy></placement>
+  <placement><policy>center</policy></placement>
 
   <theme>
     <name>Kiwi-Dark</name>
