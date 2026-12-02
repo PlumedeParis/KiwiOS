@@ -273,8 +273,7 @@ def labwc_themerc(v):
     bw = 2 if v == "highcontrast" else 1
     return f"""# Kiwi window theme for labwc ({v}). {GENERATED}
 border.width: {bw}
-padding.height: 7
-titlebar.height: 34
+padding.height: 9
 window.active.border.color: {r['border-strong'] if v != 'highcontrast' else r['focus']}
 window.inactive.border.color: {r['border']}
 window.active.indicator.toggled-keybind.color: {r['accent']}

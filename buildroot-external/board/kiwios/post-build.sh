@@ -28,7 +28,7 @@ BUG_REPORT_URL="https://github.com/PlumedeParis/KiwiOS/issues"
 LOGO=kiwi-logo
 EOF
 ln -sf ../usr/lib/os-release "$TARGET/etc/os-release"
-printf '\n  \033[1;38;2;142;224;0mKiwi OS %s\033[0m  (\\l)\n  Log in as "kiwi" (password: kiwi). The desktop runs on tty1 (Ctrl+Alt+F1).\n\n' \
+printf '\n  \033[1;38;2;111;155;255mKiwi OS %s\033[0m  (\\l)\n  Log in as "kiwi" (password: kiwi). The desktop runs on tty1 (Ctrl+Alt+F1).\n\n' \
 	"$VERSION" > "$TARGET/etc/issue"
 echo kiwi > "$TARGET/etc/hostname"
 grep -q "kiwi" "$TARGET/etc/hosts" || echo "127.0.1.1	kiwi" >> "$TARGET/etc/hosts"

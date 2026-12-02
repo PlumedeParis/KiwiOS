@@ -28,7 +28,8 @@
     <font place="OnScreenDisplay"><name>Inter</name><size>10</size></font>
   </theme>
 
-  <windowSwitcher show="yes" preview="no" outlines="yes" style="classic">
+  <windowSwitcher preview="no" outlines="yes">
+    <osd show="yes" style="classic" />
     <fields>
       <field content="icon" width="6%" />
       <field content="title" width="94%" />
@@ -36,7 +37,7 @@
   </windowSwitcher>
 
   <focus><followMouse>no</followMouse><raiseOnFocus>no</raiseOnFocus></focus>
-  <snapping><range>10</range><overlay enabled="yes" /></snapping>
+  <snapping><range inner="10" outer="10" /><overlay enabled="yes" /></snapping>
 
   <keyboard>
     <numlock>on</numlock>
@@ -53,7 +54,6 @@
     <keybind key="W-Return"><action name="Execute" command="foot" /></keybind>
     <keybind key="W-e"><action name="Execute" command="kiwi-files" /></keybind>
     <keybind key="W-i"><action name="Execute" command="kiwi-settings" /></keybind>
-    <keybind key="W-d"><action name="ToggleShowDesktop" /></keybind>
     <keybind key="C-S-Escape"><action name="Execute" command="kiwi-monitor" /></keybind>
     <keybind key="A-F4"><action name="Close" /></keybind>
     <keybind key="W-Up"><action name="ToggleMaximize" /></keybind>
