@@ -1,7 +1,5 @@
 #!/bin/sh
-# Print the current keyboard layout for the panel.
-f="$HOME/.config/labwc/environment"
+# Print the active keyboard layout code for the panel (for example US, FR, DE).
+f="${XDG_CONFIG_HOME:-$HOME/.config}/labwc/environment"
 layout=$(sed -n 's/^XKB_DEFAULT_LAYOUT=//p' "$f" 2>/dev/null | cut -d, -f1)
-variant=$(sed -n 's/^XKB_DEFAULT_VARIANT=//p' "$f" 2>/dev/null | cut -d, -f1)
-[ -n "$layout" ] || layout=us
-if [ -n "$variant" ]; then echo "$layout ($variant)"; else echo "$layout"; fi
+echo "${layout:-us}" | tr 'a-z' 'A-Z'

@@ -1,8 +1,8 @@
-# Kiwi OS session autostart (run by labwc once the compositor is ready)
-swaybg -m fill -i /usr/share/kiwi/wallpaper.png >/dev/null 2>&1 &
+# Kiwi OS session start-up (run by labwc once the compositor is ready)
+swaybg -m fill -c '#15181C' -i "$(kiwi-appearance --wallpaper-file)" >/dev/null 2>&1 &
 waybar >/dev/null 2>&1 &
 kiwi-autoresize >/dev/null 2>&1 &
-# VirtualBox shared clipboard (no-op outside VirtualBox)
 kiwi-vbox-session >/dev/null 2>&1 &
 /usr/libexec/kiwi/desktop-ready
-kiwi-welcome >/dev/null 2>&1 &
+kiwi-sound play startup >/dev/null 2>&1 &
+kiwi-setup --first-run >/dev/null 2>&1 &

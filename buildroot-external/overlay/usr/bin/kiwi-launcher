@@ -1,7 +1,6 @@
 #!/bin/sh
-# Toggle the Kiwi OS application launcher (fuzzel).
+# Open or close the application launcher.
 if pidof fuzzel >/dev/null 2>&1; then
-	killall fuzzel
-else
-	exec fuzzel
+	exec killall -q fuzzel
 fi
+exec fuzzel --placeholder "$(kiwi-l10n 'Search applications')"

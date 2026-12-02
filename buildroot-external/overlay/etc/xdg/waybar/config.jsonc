@@ -1,86 +1,81 @@
-// Kiwi OS panel (Waybar). Copy to ~/.config/waybar/ to customise.
+// Kiwi OS panel. Generated from design/tokens.json by scripts/gen-theme.py - do not edit.
 {
   "layer": "top",
-  "position": "bottom",
-  "height": 34,
-  "spacing": 6,
+  "position": "top",
+  "height": 32,
+  "spacing": 0,
   "modules-left": [
-    "custom/launcher",
-    "custom/term",
-    "custom/files",
-    "custom/web",
+    "custom/apps",
     "wlr/taskbar"
   ],
-  "modules-center": [],
+  "modules-center": [
+    "clock"
+  ],
   "modules-right": [
     "custom/kbd",
     "network",
-    "cpu",
-    "memory",
-    "clock",
+    "custom/volume",
     "custom/power"
   ],
-  "custom/launcher": {
-    "format": "   Kiwi ",
-    "tooltip-format": "Applications (Super)",
-    "on-click": "kiwi-launcher",
-    "tooltip": true
-  },
-  "custom/term": {
-    "format": "",
-    "tooltip-format": "Terminal",
-    "on-click": "foot"
-  },
-  "custom/files": {
-    "format": "",
-    "tooltip-format": "Files",
-    "on-click": "kiwi-files"
-  },
-  "custom/web": {
-    "format": "",
-    "tooltip-format": "Web browser",
-    "on-click": "netsurf-gtk3"
+  "custom/apps": {
+    "format": "  {}",
+    "exec": "kiwi-l10n Applications",
+    "interval": "once",
+    "tooltip": false,
+    "on-click": "kiwi-launcher"
   },
   "wlr/taskbar": {
-    "format": "{icon} {title:.24}",
+    "format": "{icon} {title:.28}",
     "icon-size": 16,
+    "icon-theme": "Adwaita",
     "on-click": "activate",
     "on-click-middle": "close",
-    "tooltip-format": "{title}"
+    "tooltip-format": "{title}",
+    "ignore-list": []
+  },
+  "clock": {
+    "format": "{:%a %e %b  %H:%M}",
+    "tooltip-format": "<tt>{calendar}</tt>",
+    "calendar": {
+      "mode": "month",
+      "format": {
+        "today": "<b><u>{}</u></b>"
+      }
+    }
   },
   "custom/kbd": {
     "exec": "kiwi-kbd-indicator",
-    "interval": 3,
-    "format": " {}",
-    "tooltip-format": "Keyboard layout (click to change)",
+    "interval": "once",
+    "signal": 9,
+    "format": "{}",
+    "tooltip": false,
     "on-click": "kiwi-settings --page keyboard"
   },
   "network": {
-    "format-ethernet": " {ipaddr}",
-    "format-wifi": " {essid}",
-    "format-disconnected": " offline",
-    "tooltip-format": "{ifname}: {ipaddr}/{cidr} via {gwaddr}",
-    "interval": 5
-  },
-  "cpu": {
-    "format": " {usage}%",
-    "interval": 3,
-    "on-click": "kiwi-monitor"
-  },
-  "memory": {
-    "format": " {used:0.1f}G",
+    "format-ethernet": "",
+    "format-wifi": "",
+    "format-linked": "",
+    "format-disconnected": "",
+    "tooltip-format-ethernet": "{ifname}  {ipaddr}",
+    "tooltip-format-wifi": "{essid}  {ipaddr}",
+    "tooltip-format-disconnected": "Offline",
     "interval": 5,
-    "on-click": "kiwi-monitor",
-    "tooltip-format": "{used:0.2f} GiB used of {total:0.2f} GiB"
+    "on-click": "kiwi-settings --page network"
   },
-  "clock": {
-    "format": " {:%H:%M}",
-    "format-alt": " {:%a %d %b %Y  %H:%M}",
-    "tooltip-format": "<tt>{calendar}</tt>"
+  "custom/volume": {
+    "exec": "kiwi-volume status",
+    "return-type": "json",
+    "interval": 30,
+    "signal": 8,
+    "format": "{}",
+    "on-click": "kiwi-volume mute",
+    "on-scroll-up": "kiwi-volume up",
+    "on-scroll-down": "kiwi-volume down",
+    "on-click-right": "kiwi-settings --page sound"
   },
   "custom/power": {
-    "format": "",
-    "tooltip-format": "Power",
+    "format": "",
+    "tooltip": false,
     "on-click": "kiwi-power"
   }
 }

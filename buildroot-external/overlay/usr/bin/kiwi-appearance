@@ -1,0 +1,95 @@
+#!/bin/sh
+#
+# kiwi-appearance - apply the Kiwi OS appearance for the current user.
+#
+#   kiwi-appearance                 apply the saved settings (and reload the desktop)
+#   kiwi-appearance --init          write the config files only (before the desktop starts)
+#   kiwi-appearance set style dark|light|highcontrast
+#   kiwi-appearance set wallpaper slate|contour|grid|arcs|dune|prism
+#   kiwi-appearance get style|wallpaper
+#
+# Settings are stored in ~/.config/kiwi/appearance.conf.
+#
+CONF_DIR="${XDG_CONFIG_HOME:-$HOME/.config}"
+CONF="$CONF_DIR/kiwi/appearance.conf"
+THEMES=/usr/share/kiwi/theme
+WALLS=/usr/share/backgrounds/kiwi
+
+KIWI_STYLE=dark
+KIWI_WALLPAPER=slate
+[ -r /etc/kiwi/boot.conf ] && . /etc/kiwi/boot.conf
+[ "${KIWI_CONTRAST:-}" = high ] && KIWI_STYLE=highcontrast
+[ -r "$CONF" ] && . "$CONF"
+
+save() {
+	mkdir -p "${CONF%/*}"
+	printf 'KIWI_STYLE=%s\nKIWI_WALLPAPER=%s\n' "$KIWI_STYLE" "$KIWI_WALLPAPER" > "$CONF"
+}
+
+wallpaper_file() {
+	variant=dark
+	[ "$KIWI_STYLE" = light ] && variant=light
+	res=1080p
+	# Use the 4K image only on large screens (it costs ~32 MB of RAM in swaybg).
+	for m in /sys/class/drm/card*-*/modes; do
+		w=$(head -n1 "$m" 2>/dev/null | cut -dx -f1)
+		[ -n "$w" ] && [ "$w" -gt 2560 ] 2>/dev/null && res=4k
+	done
+	echo "$WALLS/$KIWI_WALLPAPER-$variant-$res.jpg"
+}
+
+write_files() {
+	case "$KIWI_STYLE" in
+		light)        gtk=Kiwi;              dark=0; labwc=Kiwi-Light ;;
+		highcontrast) gtk=Kiwi-HighContrast; dark=1; labwc=Kiwi-HighContrast ;;
+		*)            gtk=Kiwi;              dark=1; labwc=Kiwi-Dark; KIWI_STYLE=dark ;;
+	esac
+	mkdir -p "$CONF_DIR/gtk-3.0" "$CONF_DIR/labwc" "$CONF_DIR/waybar" "$CONF_DIR/foot" "$CONF_DIR/fuzzel"
+	cat > "$CONF_DIR/gtk-3.0/settings.ini" <<EOF
+[Settings]
+gtk-theme-name=$gtk
+gtk-application-prefer-dark-theme=$dark
+gtk-icon-theme-name=Adwaita
+gtk-cursor-theme-name=Adwaita
+gtk-cursor-theme-size=24
+gtk-font-name=Inter 10
+gtk-enable-animations=1
+gtk-overlay-scrolling=1
+gtk-decoration-layout=:minimize,maximize,close
+gtk-enable-event-sounds=0
+EOF
+	ln -sf "/usr/share/themes/$labwc/openbox-3/themerc" "$CONF_DIR/labwc/themerc-override"
+	printf '@import "%s/%s/waybar.css";\n' "$THEMES" "$KIWI_STYLE" > "$CONF_DIR/waybar/style.css"
+	cp "$THEMES/$KIWI_STYLE/foot.ini" "$CONF_DIR/foot/colors.ini"
+	cp "$THEMES/$KIWI_STYLE/fuzzel.ini" "$CONF_DIR/fuzzel/fuzzel.ini"
+}
+
+reload() {
+	[ -n "$WAYLAND_DISPLAY" ] || return 0
+	labwc --reconfigure 2>/dev/null
+	pkill -USR2 -x waybar 2>/dev/null
+	pkill -x swaybg 2>/dev/null
+	setsid swaybg -m fill -c '#15181C' -i "$(wallpaper_file)" >/dev/null 2>&1 &
+}
+
+case "$1" in
+	--init) write_files ;;
+	--wallpaper-file) wallpaper_file ;;
+	get)
+		case "$2" in
+			style) echo "$KIWI_STYLE" ;;
+			wallpaper) echo "$KIWI_WALLPAPER" ;;
+		esac ;;
+	set)
+		case "$2" in
+			style)
+				case "$3" in dark|light|highcontrast) KIWI_STYLE=$3 ;; *) echo "unknown style: $3" >&2; exit 1 ;; esac ;;
+			wallpaper)
+				[ -e "$WALLS/$3-dark-1080p.jpg" ] || { echo "unknown wallpaper: $3" >&2; exit 1; }
+				KIWI_WALLPAPER=$3 ;;
+			*) echo "usage: kiwi-appearance set style|wallpaper VALUE" >&2; exit 1 ;;
+		esac
+		save; write_files; reload ;;
+	""|--apply) write_files; reload ;;
+	*) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac

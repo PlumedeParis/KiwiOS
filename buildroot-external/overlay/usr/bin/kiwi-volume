@@ -1,0 +1,45 @@
+#!/bin/sh
+#
+# kiwi-volume - output volume control for the panel and the keyboard.
+#
+#   kiwi-volume status          JSON for the Waybar module (empty without a sound card)
+#   kiwi-volume up|down|mute    change the volume and refresh the panel
+#   kiwi-volume get             print the volume in percent ("muted" when muted)
+#   kiwi-volume set <0-100>
+#
+. /usr/share/kiwi/theme/icons.sh 2>/dev/null
+
+[ -e /dev/snd/controlC0 ] || { [ "$1" = status ] && exit 0; exit 1; }
+
+CTL=Master
+amixer -q sget Master >/dev/null 2>&1 || CTL=PCM
+
+read_state() {
+	line=$(amixer sget "$CTL" 2>/dev/null | grep -m1 -o '\[[0-9]*%\].*')
+	vol=$(echo "$line" | sed -n 's/^\[\([0-9]*\)%\].*/\1/p')
+	case "$line" in *"[off]"*) muted=1 ;; *) muted=0 ;; esac
+	[ -n "$vol" ] || vol=0
+}
+
+refresh() { pkill -RTMIN+8 -x waybar 2>/dev/null; }
+
+case "$1" in
+	status)
+		read_state
+		if [ "$muted" = 1 ] || [ "$vol" -eq 0 ]; then
+			icon="$KIWI_ICON_VOLUME_X"; class=muted; tip="Sound off"
+		elif [ "$vol" -lt 50 ]; then
+			icon="$KIWI_ICON_VOLUME_1"; class=low; tip="Volume $vol%"
+		else
+			icon="$KIWI_ICON_VOLUME_2"; class=high; tip="Volume $vol%"
+		fi
+		case "${LANG:-en}" in fr*) [ "$class" = muted ] && tip="Son coupé" || tip="Volume $vol %" ;; esac
+		printf '{"text": "%s", "tooltip": "%s", "class": "%s", "percentage": %s}\n' "$icon" "$tip" "$class" "$vol"
+		;;
+	up)   amixer -q sset "$CTL" 5%+ unmute; refresh; kiwi-sound play volume & ;;
+	down) amixer -q sset "$CTL" 5%- unmute; refresh; kiwi-sound play volume & ;;
+	mute) amixer -q sset "$CTL" toggle; refresh ;;
+	set)  amixer -q sset "$CTL" "${2:-50}%" unmute; refresh ;;
+	get)  read_state; [ "$muted" = 1 ] && echo muted || echo "$vol" ;;
+	*) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac

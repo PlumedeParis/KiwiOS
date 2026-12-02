@@ -1,0 +1,13 @@
+#!/bin/sh
+#
+# Set a comfortable default volume (ALSA starts muted) when a sound card exists.
+#
+case "$1" in
+	start)
+		[ -e /dev/snd/controlC0 ] || exit 0
+		for ctl in Master PCM Front Speaker Headphone; do
+			amixer -q sset "$ctl" 70% unmute 2>/dev/null
+		done
+		;;
+esac
+exit 0

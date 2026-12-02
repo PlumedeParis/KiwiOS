@@ -5,6 +5,7 @@
 #   kiwi.kbd=<layout>  keyboard layout      (default: us)
 #   kiwi.nogui         text console only
 #   kiwi.safegfx       safe graphics (software cursor, no GPU features)
+#   kiwi.contrast=high high-contrast appearance
 #
 case "$1" in
 	start) ;;
@@ -13,12 +14,14 @@ esac
 
 LANG_OPT=en
 KBD_OPT=us
+CONTRAST=normal
 for arg in $(cat /proc/cmdline); do
 	case "$arg" in
 		kiwi.lang=*) LANG_OPT="${arg#kiwi.lang=}" ;;
 		kiwi.kbd=*)  KBD_OPT="${arg#kiwi.kbd=}" ;;
 		kiwi.nogui)  touch /run/kiwi-nogui ;;
 		kiwi.safegfx) touch /run/kiwi-safegfx ;;
+		kiwi.contrast=*) CONTRAST="${arg#kiwi.contrast=}" ;;
 	esac
 done
 
@@ -32,6 +35,7 @@ cat > /etc/kiwi/boot.conf <<CONF
 # Generated at boot from the kernel command line
 KIWI_LANG=$LOCALE
 KIWI_KBD=$KBD_OPT
+KIWI_CONTRAST=$CONTRAST
 CONF
 
 # Console keyboard layout

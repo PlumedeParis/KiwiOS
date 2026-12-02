@@ -1,0 +1,9 @@
+# English|French - translations for Kiwi OS shell tools (kiwi-l10n)
+Applications|Applications
+Lock|Verrouiller
+Log out|Se déconnecter
+Restart|Redémarrer
+Shut down|Éteindre
+Power|Alimentation
+Search applications|Rechercher des applications
+Offline|Hors ligne

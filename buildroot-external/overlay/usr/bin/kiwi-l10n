@@ -1,0 +1,8 @@
+#!/bin/sh
+# kiwi-l10n TEXT - print TEXT translated into the session language (English or French).
+case "${LANG:-en}" in
+	fr*)
+		t=$(grep -m1 -F "$1|" /usr/share/kiwi/l10n/fr.txt 2>/dev/null | cut -d'|' -f2)
+		[ -n "$t" ] && { echo "$t"; exit 0; } ;;
+esac
+echo "$1"

@@ -1,9 +1,14 @@
 #!/bin/sh
-# Power menu shown from the panel.
-choice=$(printf '%s\n' "Log out" "Restart" "Shut down" | \
-	fuzzel --dmenu --prompt "  Power: " --lines 3 --width 30) || exit 0
+# Power menu (panel power button).
+. /usr/share/kiwi/theme/icons.sh 2>/dev/null
+lock=$(kiwi-l10n "Lock"); logout=$(kiwi-l10n "Log out")
+restart=$(kiwi-l10n "Restart"); shutdown=$(kiwi-l10n "Shut down")
+choice=$(printf '%s\n%s\n%s\n%s\n' "$lock" "$logout" "$restart" "$shutdown" | \
+	fuzzel --dmenu --prompt "" --placeholder "$(kiwi-l10n Power)" --lines 4 --width 22 \
+		--anchor top-right --x-margin 8 --y-margin 40) || exit 0
 case "$choice" in
-	Log*) labwc --exit ;;
-	Restart) sudo reboot ;;
-	Shut*) sudo poweroff ;;
+	"$lock") exec kiwi-lock ;;
+	"$logout") exec labwc --exit ;;
+	"$restart") exec sudo reboot ;;
+	"$shutdown") exec sudo poweroff ;;
 esac

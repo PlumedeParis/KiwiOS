@@ -1,0 +1,32 @@
+#!/bin/sh
+#
+# kiwi-sound - play a Kiwi OS system sound, and manage the volume.
+#
+#   kiwi-sound play startup|login|alert|volume
+#   kiwi-sound enable|disable        turn system sounds on or off
+#   kiwi-sound status                print "on" or "off"
+#
+# System sounds are skipped when they are disabled, when the output is
+# muted, or when there is no sound card.
+#
+CONF="${XDG_CONFIG_HOME:-$HOME/.config}/kiwi/sound.conf"
+KIWI_SOUNDS=on
+[ -r "$CONF" ] && . "$CONF"
+
+save() {
+	mkdir -p "${CONF%/*}"
+	echo "KIWI_SOUNDS=$KIWI_SOUNDS" > "$CONF"
+}
+
+case "$1" in
+	play)
+		[ "$KIWI_SOUNDS" = on ] || exit 0
+		f="/usr/share/sounds/kiwi/$2.wav"
+		[ -r "$f" ] && [ -e /dev/snd/controlC0 ] || exit 0
+		amixer -q sget Master 2>/dev/null | grep -q '\[off\]' && exit 0
+		exec aplay -q "$f" >/dev/null 2>&1 ;;
+	enable)  KIWI_SOUNDS=on; save ;;
+	disable) KIWI_SOUNDS=off; save ;;
+	status)  echo "$KIWI_SOUNDS" ;;
+	*) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac

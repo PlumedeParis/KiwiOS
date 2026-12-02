@@ -1,23 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- Kiwi OS desktop menu (right-click on the wallpaper) -->
+<!-- Kiwi OS desktop menu (right-click on the desktop) -->
 <openbox_menu>
-  <menu id="root-menu" label="Kiwi OS">
-    <item label="Applications…"><action name="Execute" command="kiwi-launcher" /></item>
+  <menu id="root-menu" label="">
+    <item label="Terminal" icon="kiwi-terminal"><action name="Execute" command="foot" /></item>
+    <item label="Files" icon="kiwi-files"><action name="Execute" command="kiwi-files" /></item>
+    <item label="Web Browser" icon="kiwi-browser"><action name="Execute" command="netsurf-gtk3" /></item>
     <separator />
-    <item label="Terminal" icon="utilities-terminal"><action name="Execute" command="foot" /></item>
-    <item label="Files" icon="system-file-manager"><action name="Execute" command="kiwi-files" /></item>
-    <item label="Web Browser" icon="web-browser"><action name="Execute" command="netsurf-gtk3" /></item>
-    <item label="Text Editor" icon="accessories-text-editor"><action name="Execute" command="kiwi-edit" /></item>
-    <item label="Image Viewer" icon="image-x-generic"><action name="Execute" command="kiwi-view" /></item>
-    <item label="Calculator" icon="accessories-calculator"><action name="Execute" command="kiwi-calc" /></item>
-    <item label="System Monitor" icon="utilities-system-monitor"><action name="Execute" command="kiwi-monitor" /></item>
+    <item label="Change Wallpaper…" icon="kiwi-settings"><action name="Execute" command="kiwi-settings --page appearance" /></item>
+    <item label="Settings" icon="kiwi-settings"><action name="Execute" command="kiwi-settings" /></item>
     <separator />
-    <item label="Settings" icon="preferences-system"><action name="Execute" command="kiwi-settings" /></item>
-    <item label="Welcome" icon="kiwi-logo"><action name="Execute" command="kiwi-welcome --force" /></item>
-    <item label="Reload desktop"><action name="Reconfigure" /></item>
-    <separator />
-    <item label="Log out"><action name="Exit" /></item>
-    <item label="Restart"><action name="Execute" command="sudo reboot" /></item>
-    <item label="Shut down"><action name="Execute" command="sudo poweroff" /></item>
+    <item label="Lock"><action name="Execute" command="kiwi-lock" /></item>
+    <item label="Log Out"><action name="Exit" /></item>
   </menu>
 </openbox_menu>

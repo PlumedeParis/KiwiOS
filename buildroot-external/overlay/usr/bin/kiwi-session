@@ -1,33 +1,28 @@
 #!/bin/sh
 #
-# kiwi-session - start the Kiwi OS Wayland desktop (labwc).
-# Started automatically from ~/.bash_profile on tty1.
+# kiwi-session - start the Kiwi OS desktop (labwc) for the current user.
+# Started by the session manager on tty1 after login.
 #
 export XDG_RUNTIME_DIR="/run/user/$(id -u)"
-if [ ! -d "$XDG_RUNTIME_DIR" ]; then
-	mkdir -p "$XDG_RUNTIME_DIR" 2>/dev/null || export XDG_RUNTIME_DIR="/tmp/runtime-$(id -u)"
-	mkdir -p "$XDG_RUNTIME_DIR"; chmod 700 "$XDG_RUNTIME_DIR"
-fi
+[ -d "$XDG_RUNTIME_DIR" ] || { mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"; }
 export XDG_SESSION_TYPE=wayland
 export XDG_CURRENT_DESKTOP=labwc:wlroots
 export XDG_CONFIG_DIRS=/etc/xdg
 export XDG_DATA_DIRS=/usr/local/share:/usr/share
 export LIBSEAT_BACKEND=seatd
 export GDK_BACKEND=wayland
-export MOZ_ENABLE_WAYLAND=1
 export XCURSOR_THEME=Adwaita
 export XCURSOR_SIZE=24
 export NO_AT_BRIDGE=1
 export GTK_A11Y=none
 export PATH="$HOME/.local/bin:$PATH"
 
-# Software rendering works on every virtual GPU and is fast enough for a
-# 2D desktop. Boot with kiwi.gl to try the GLES renderer instead.
+# Software rendering is reliable on every virtual GPU and fast enough for a
+# 2D desktop. Boot with kiwi.gl to use the GLES renderer instead.
 grep -qw kiwi.gl /proc/cmdline || export WLR_RENDERER=pixman
 [ -e /run/kiwi-safegfx ] && export WLR_NO_HARDWARE_CURSORS=1
 
-# Language / keyboard: boot defaults, overridden by the user's choice in
-# Kiwi Settings (~/.config/kiwi/locale.conf, ~/.config/labwc/environment).
+# Language and keyboard: boot defaults, then the user's own choice.
 [ -r /etc/kiwi/boot.conf ] && . /etc/kiwi/boot.conf
 LANG="${KIWI_LANG:-en_US.UTF-8}"
 [ -r "$HOME/.config/kiwi/locale.conf" ] && . "$HOME/.config/kiwi/locale.conf"
@@ -35,22 +30,8 @@ export LANG LC_ALL=
 export LANGUAGE="${LANG%%_*}"
 
 mkdir -p "$HOME/.config/labwc" "$HOME/.cache"
-if [ ! -e "$HOME/.config/labwc/environment" ]; then
-	cat > "$HOME/.config/labwc/environment" <<ENV
-XKB_DEFAULT_LAYOUT=${KIWI_KBD:-us}
-ENV
-fi
+[ -e "$HOME/.config/labwc/environment" ] || \
+	echo "XKB_DEFAULT_LAYOUT=${KIWI_KBD:-us}" > "$HOME/.config/labwc/environment"
+kiwi-appearance --init
 
-start=$(date +%s)
-dbus-run-session -- labwc >"$HOME/.cache/labwc.log" 2>&1
-rc=$?
-if [ $(( $(date +%s) - start )) -lt 5 ]; then
-	echo
-	echo "The Kiwi OS desktop could not start (labwc exit code $rc)."
-	echo "Log: ~/.cache/labwc.log  -  last lines:"
-	tail -n 15 "$HOME/.cache/labwc.log"
-	echo
-	echo "Type 'kiwi-session' to try again or 'sudo poweroff' to shut down."
-	touch /run/kiwi/session-failed 2>/dev/null
-	exec bash -l
-fi
+exec dbus-run-session -- labwc >"$HOME/.cache/labwc.log" 2>&1

@@ -330,6 +330,41 @@ tooltip label {{ color: {r['fg']}; }}
 """
 
 
+def waybar_config():
+    icons = {}
+    path = os.path.join(OVL, "usr/share/kiwi/theme/icons.sh")
+    for line in open(path, encoding="utf-8"):
+        if line.startswith("KIWI_ICON_"):
+            k, v = line.strip().split("=", 1)
+            icons[k[len("KIWI_ICON_"):].lower()] = v.strip("'")
+    i = icons
+    cfg = {
+        "layer": "top", "position": "top", "height": T["panel"]["height"], "spacing": 0,
+        "modules-left": ["custom/apps", "wlr/taskbar"],
+        "modules-center": ["clock"],
+        "modules-right": ["custom/kbd", "network", "custom/volume", "custom/power"],
+        "custom/apps": {"format": f"{i['layout_grid']}  {{}}", "exec": "kiwi-l10n Applications",
+                        "interval": "once", "tooltip": False, "on-click": "kiwi-launcher"},
+        "wlr/taskbar": {"format": "{icon} {title:.28}", "icon-size": 16, "icon-theme": "Adwaita",
+                        "on-click": "activate", "on-click-middle": "close", "tooltip-format": "{title}",
+                        "ignore-list": []},
+        "clock": {"format": "{:%a %e %b  %H:%M}", "tooltip-format": "<tt>{calendar}</tt>",
+                  "calendar": {"mode": "month", "format": {"today": "<b><u>{}</u></b>"}}},
+        "custom/kbd": {"exec": "kiwi-kbd-indicator", "interval": "once", "signal": 9,
+                       "format": "{}", "tooltip": False, "on-click": "kiwi-settings --page keyboard"},
+        "network": {"format-ethernet": i["ethernet_port"], "format-wifi": i["wifi"],
+                    "format-linked": i["ethernet_port"], "format-disconnected": i["unplug"],
+                    "tooltip-format-ethernet": "{ifname}  {ipaddr}", "tooltip-format-wifi": "{essid}  {ipaddr}",
+                    "tooltip-format-disconnected": "Offline", "interval": 5,
+                    "on-click": "kiwi-settings --page network"},
+        "custom/volume": {"exec": "kiwi-volume status", "return-type": "json", "interval": 30, "signal": 8,
+                          "format": "{}", "on-click": "kiwi-volume mute", "on-scroll-up": "kiwi-volume up",
+                          "on-scroll-down": "kiwi-volume down", "on-click-right": "kiwi-settings --page sound"},
+        "custom/power": {"format": i["power"], "tooltip": False, "on-click": "kiwi-power"},
+    }
+    return f"// Kiwi OS panel. {GENERATED}\n" + json.dumps(cfg, indent=2, ensure_ascii=False) + "\n"
+
+
 # ----------------------------------------------------------------------- foot
 def foot_ini(v):
     tv = "light" if v == "light" else "dark"
@@ -501,6 +536,7 @@ def main():
         write(os.path.join(d, "foot.ini"), foot_ini(v))
         write(os.path.join(d, "fuzzel.ini"), fuzzel_ini(v))
     write(os.path.join(OVL, "usr/share/kiwi/theme/tokens.sh"), tokens_sh())
+    write(os.path.join(OVL, "etc/xdg/waybar/config.jsonc"), waybar_config())
     write(os.path.join(EXT, "package/kiwi-apps/src/lib/kiwi_tokens.py"), tokens_py())
     write(os.path.join(EXT, "board/kiwios/grub/themes/kiwi/theme.txt"), grub_theme())
     write(os.path.join(EXT, "board/kiwios/psplash-colors.mk"), psplash_mk())

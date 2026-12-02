@@ -1,60 +1,73 @@
 <?xml version="1.0"?>
-<!-- Kiwi OS labwc configuration. Copy to ~/.config/labwc/rc.xml to customise. -->
+<!-- Kiwi OS window manager settings (labwc). Colours come from the
+     Kiwi-Dark/Light/HighContrast themes via ~/.config/labwc/themerc-override. -->
 <labwc_config>
   <core>
     <decoration>server</decoration>
-    <gap>4</gap>
+    <gap>0</gap>
     <adaptiveSync>no</adaptiveSync>
+    <reuseOutputMode>yes</reuseOutputMode>
   </core>
 
-  <placement><policy>cascade</policy></placement>
+  <placement><policy>automatic</policy></placement>
 
   <theme>
-    <name>Kiwi</name>
+    <name>Kiwi-Dark</name>
     <icon>Adwaita</icon>
-    <cornerRadius>6</cornerRadius>
+    <cornerRadius>8</cornerRadius>
+    <keepBorder>yes</keepBorder>
+    <dropShadows>no</dropShadows>
     <titlebar>
       <layout>icon:iconify,max,close</layout>
       <showTitle>yes</showTitle>
     </titlebar>
-    <dropShadows>no</dropShadows>
-    <font place="ActiveWindow"><name>DejaVu Sans</name><size>10</size><weight>bold</weight></font>
-    <font place="InactiveWindow"><name>DejaVu Sans</name><size>10</size><weight>bold</weight></font>
-    <font place="MenuItem"><name>DejaVu Sans</name><size>10</size></font>
-    <font place="OnScreenDisplay"><name>DejaVu Sans</name><size>10</size></font>
+    <font place="ActiveWindow"><name>Inter</name><size>10</size><weight>bold</weight></font>
+    <font place="InactiveWindow"><name>Inter</name><size>10</size><weight>bold</weight></font>
+    <font place="MenuHeader"><name>Inter</name><size>10</size><weight>bold</weight></font>
+    <font place="MenuItem"><name>Inter</name><size>10</size></font>
+    <font place="OnScreenDisplay"><name>Inter</name><size>10</size></font>
   </theme>
 
-  <windowSwitcher show="yes" preview="yes" outlines="yes">
+  <windowSwitcher show="yes" preview="no" outlines="yes" style="classic">
     <fields>
-      <field content="icon" width="5%" />
-      <field content="title" width="95%" />
+      <field content="icon" width="6%" />
+      <field content="title" width="94%" />
     </fields>
   </windowSwitcher>
 
+  <focus><followMouse>no</followMouse><raiseOnFocus>no</raiseOnFocus></focus>
+  <snapping><range>10</range><overlay enabled="yes" /></snapping>
+
   <keyboard>
     <numlock>on</numlock>
+    <repeatRate>30</repeatRate>
+    <repeatDelay>400</repeatDelay>
     <default />
-    <!-- Super / Alt+F1: application launcher -->
     <keybind key="Super_L" onRelease="yes"><action name="Execute" command="kiwi-launcher" /></keybind>
     <keybind key="A-F1"><action name="Execute" command="kiwi-launcher" /></keybind>
-    <keybind key="A-F2"><action name="Execute" command="kiwi-launcher" /></keybind>
+    <keybind key="W-l"><action name="Execute" command="kiwi-lock" /></keybind>
+    <keybind key="C-A-l"><action name="Execute" command="kiwi-lock" /></keybind>
     <keybind key="C-A-t"><action name="Execute" command="foot" /></keybind>
     <keybind key="W-Return"><action name="Execute" command="foot" /></keybind>
     <keybind key="W-e"><action name="Execute" command="kiwi-files" /></keybind>
+    <keybind key="W-i"><action name="Execute" command="kiwi-settings" /></keybind>
     <keybind key="W-d"><action name="ToggleShowDesktop" /></keybind>
     <keybind key="C-S-Escape"><action name="Execute" command="kiwi-monitor" /></keybind>
     <keybind key="A-F4"><action name="Close" /></keybind>
-    <keybind key="W-Up"><action name="Maximize" /></keybind>
+    <keybind key="W-Up"><action name="ToggleMaximize" /></keybind>
     <keybind key="W-Down"><action name="Iconify" /></keybind>
     <keybind key="W-Left"><action name="SnapToEdge" direction="left" /></keybind>
     <keybind key="W-Right"><action name="SnapToEdge" direction="right" /></keybind>
     <keybind key="A-space"><action name="ShowMenu" menu="client-menu" atCursor="no" /></keybind>
+    <keybind key="XF86AudioRaiseVolume"><action name="Execute" command="kiwi-volume up" /></keybind>
+    <keybind key="XF86AudioLowerVolume"><action name="Execute" command="kiwi-volume down" /></keybind>
+    <keybind key="XF86AudioMute"><action name="Execute" command="kiwi-volume mute" /></keybind>
   </keyboard>
 
   <mouse>
     <default />
     <context name="Root">
-      <mousebind button="Left" action="Press"><action name="ShowMenu" menu="root-menu" /></mousebind>
+      <mousebind button="Left" action="Press" />
       <mousebind button="Right" action="Press"><action name="ShowMenu" menu="root-menu" /></mousebind>
       <mousebind button="Middle" action="Press"><action name="ShowMenu" menu="client-list-combined-menu" /></mousebind>
     </context>
@@ -64,6 +77,7 @@
     <device category="default">
       <naturalScroll>no</naturalScroll>
       <tap>yes</tap>
+      <accelProfile>adaptive</accelProfile>
     </device>
   </libinput>
 </labwc_config>
