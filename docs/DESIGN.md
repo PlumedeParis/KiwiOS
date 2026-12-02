@@ -99,8 +99,9 @@ Dark is the default. Light and High contrast are offered in
   Page margins: 24 px.
 * Radii: 4 px (small controls), 6 px (buttons, entries), 8 px (windows, cards),
   12 px (launcher, large dialogs).
-* Motion: 120–180 ms, `cubic-bezier(0.2, 0, 0, 1)`, only for hover/press and
-  switches. No window or workspace animations.
+* Motion: 120–180 ms, `cubic-bezier(0.2, 0, 0, 1)`, only for hover/press,
+  switches and the page transition in the first-run setup. No window or
+  workspace animations.
 
 ## Logo
 
@@ -122,16 +123,21 @@ Usage rules:
 ## Iconography
 
 * Icon theme: **Adwaita** (GNOME), for symbolic and file icons.
-* Kiwi apps use a consistent set of app icons drawn on the same grid
-  (`artwork/icons/`): rounded tile in a neutral gradient, a single white glyph,
-  and the accent colour only for one detail.
+* Kiwi apps use one set of app icons (`artwork/icons/`): a rounded tile in a
+  neutral gray gradient with a single white [Lucide](https://lucide.dev) glyph.
+  Only the Kiwi OS icon itself uses the accent colour.
+* Panel symbols come from a small subset of Lucide packed as the "Kiwi Icons"
+  font.
 * Cursor: Adwaita.
 
 ## Wallpapers
 
-Six original abstract wallpapers (`artwork/wallpapers/`), each in dark and
-light, 1920×1080 and 3840×2160, as WebP-quality JPEGs with fine grain to avoid
-banding. The default is **Slate**. They use only neutrals and a hint of the accent.
+Six original abstract wallpapers (Slate, Contour, Grid, Arcs, Dune, Prism),
+each in dark and light, at 1920×1080 and 3840×2160. They are drawn
+procedurally by `scripts/gen-artwork.py` and stored as JPEGs with a fine grain
+to avoid banding (about 130 KB at 1080p, 400 KB at 4K). The 4K files are only
+used on screens wider than 2560 px. The default is **Slate**. They use only
+neutrals and a hint of the accent. Previews are in `artwork/wallpapers/`.
 
 ## Sound
 
