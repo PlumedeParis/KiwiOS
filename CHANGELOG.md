@@ -28,6 +28,11 @@ All notable changes to Kiwi OS are listed here. The format follows
 - The first-run network screen checks again on its own and explains that a
   virtual machine uses the computer's internet connection as a wired network.
 
+### Fixed
+- The desktop sometimes did not start (black screen, about one boot in
+  fifteen): device setup at boot could miss events, leaving the screen and
+  input devices inaccessible to the session.
+
 ### Removed
 - The top panel (replaced by the taskbar) and the fuzzel application list as
   the main launcher (replaced by the Start menu).
