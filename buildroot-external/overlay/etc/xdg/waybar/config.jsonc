@@ -85,7 +85,7 @@
     "on-click-right": "kiwi-settings --page sound"
   },
   "clock": {
-    "format": "{:%H:%M\n%e %b %Y}",
+    "format": "{:L%H:%M\n%e %b %Y}",
     "justify": "center",
     "tooltip-format": "<tt>{calendar}</tt>",
     "calendar": {

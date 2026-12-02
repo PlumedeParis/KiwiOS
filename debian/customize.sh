@@ -112,6 +112,7 @@ for f in footclient foot-server htop; do
 		> "/usr/local/share/applications/$f.desktop"
 done
 sed -e 's/^Name=Firefox ESR$/Name=Firefox/' -e 's/^Name\[\(.*\)\]=Firefox ESR$/Name[\1]=Firefox/' \
+	-e '/^X-GNOME-FullName/d' \
 	/usr/share/applications/firefox-esr.desktop > /usr/local/share/applications/firefox-esr.desktop
 for f in kiwi-appearance kiwi-l10n kiwi-pin kiwi-kbd-indicator kiwi-network-status kiwi-info \
          kiwi-autoresize kiwi-launcher; do
