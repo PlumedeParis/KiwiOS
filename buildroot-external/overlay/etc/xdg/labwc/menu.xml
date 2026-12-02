@@ -4,7 +4,8 @@
   <menu id="root-menu" label="">
     <item label="Terminal" icon="kiwi-terminal"><action name="Execute" command="foot" /></item>
     <item label="Files" icon="kiwi-files"><action name="Execute" command="kiwi-files" /></item>
-    <item label="Web Browser" icon="kiwi-browser"><action name="Execute" command="netsurf-gtk3" /></item>
+    <item label="Web Browser" icon="kiwi-browser"><action name="Execute" command="kiwi-browser" /></item>
+    <item label="Private Browsing" icon="kiwi-browser-private"><action name="Execute" command="kiwi-browser --private" /></item>
     <separator />
     <item label="Change Wallpaper…" icon="kiwi-settings"><action name="Execute" command="kiwi-settings --page appearance" /></item>
     <item label="Settings" icon="kiwi-settings"><action name="Execute" command="kiwi-settings" /></item>

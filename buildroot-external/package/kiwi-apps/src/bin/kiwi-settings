@@ -7,7 +7,7 @@ import subprocess
 import sys
 
 sys.path.insert(0, "/usr/lib/kiwi")
-from kiwi_common import (CONFIG_DIR, GdkPixbuf, GLib, Gtk, _, dim, heading,  # noqa: E402
+from kiwi_common import (CONFIG_DIR, TOKENS, GdkPixbuf, GLib, Gtk, _, dim, heading,  # noqa: E402
                          human_size, is_french, run_app, spawn)
 
 LABWC_ENV = os.path.join(GLib.get_user_config_dir(), "labwc", "environment")
@@ -174,6 +174,22 @@ class Settings(Gtk.ApplicationWindow):
             styles.pack_start(rb, True, True, 0)
         page.section(_("Style"), styles, dim(_("Changes apply to new windows.")))
 
+        accents = Gtk.Box(spacing=10)
+        current_accent = appearance("accent") or "blue"
+        group = None
+        for key, info in TOKENS["accents"].items():
+            rb = Gtk.RadioButton.new_from_widget(group)
+            group = group or rb
+            rb.set_mode(False)
+            rb.set_tooltip_text(_(info["label"]))
+            rb.get_style_context().add_class("kiwi-swatch")
+            rb.get_style_context().add_class(f"kiwi-swatch-{key}")
+            rb.set_size_request(32, 32)
+            rb.set_active(key == current_accent)
+            rb.connect("toggled", self.on_accent, key)
+            accents.add(rb)
+        page.section(_("Accent colour"), accents)
+
         flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.SINGLE, max_children_per_line=3,
                            min_children_per_line=3, row_spacing=12, column_spacing=12, homogeneous=True)
         current_wp = appearance("wallpaper") or "slate"
@@ -197,9 +213,47 @@ class Settings(Gtk.ApplicationWindow):
             flow.add(fc)
             if key == current_wp:
                 flow.select_child(fc)
+        if current_wp.startswith("/"):
+            child = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+            try:
+                pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(current_wp, 160, 90, False)
+                img = Gtk.Image.new_from_pixbuf(pb)
+            except GLib.Error:
+                img = Gtk.Image()
+            img.get_style_context().add_class("kiwi-thumb")
+            child.add(img)
+            cap = Gtk.Label(label=_("Your picture"))
+            cap.get_style_context().add_class("caption")
+            child.add(cap)
+            fc = Gtk.FlowBoxChild()
+            fc.add(child)
+            fc.key = current_wp
+            flow.add(fc)
+            flow.select_child(fc)
         flow.connect("child-activated", lambda _f, c: sh("kiwi-appearance", "set", "wallpaper", c.key))
-        page.section(_("Wallpaper"), flow)
+        add = Gtk.Button(label=_("Add Picture…"), halign=Gtk.Align.START)
+        add.connect("clicked", self.on_add_picture)
+        page.section(_("Wallpaper"), flow, add)
         return page
+
+    def on_accent(self, button, key):
+        if button.get_active():
+            spawn("kiwi-appearance", "set", "accent", key)
+
+    def on_add_picture(self, _b):
+        dlg = Gtk.FileChooserDialog(title=_("Choose a Picture"), transient_for=self,
+                                    action=Gtk.FileChooserAction.OPEN)
+        dlg.add_buttons(_("Cancel"), Gtk.ResponseType.CANCEL, _("Set as Wallpaper"), Gtk.ResponseType.ACCEPT)
+        flt = Gtk.FileFilter()
+        flt.set_name(_("Images"))
+        flt.add_pixbuf_formats()
+        dlg.add_filter(flt)
+        pictures = os.path.join(GLib.get_home_dir(), "Pictures")
+        dlg.set_current_folder(pictures if os.path.isdir(pictures) else GLib.get_home_dir())
+        path = dlg.get_filename() if dlg.run() == Gtk.ResponseType.ACCEPT else None
+        dlg.destroy()
+        if path:
+            sh("kiwi-appearance", "set", "wallpaper", path)
 
     def on_style(self, button, key):
         if button.get_active():
@@ -422,7 +476,12 @@ class Settings(Gtk.ApplicationWindow):
         return page
 
 
-CSS = """
+CSS = "".join(
+    f".kiwi-swatch-{k} {{ background-image: none; background-color: {a['fill']}; border-radius: 16px; "
+    f"min-width: 30px; min-height: 30px; padding: 0; border: 2px solid transparent; }}\n"
+    f".kiwi-swatch-{k}:checked {{ background-color: {a['fill']}; box-shadow: 0 0 0 2px @theme_bg_color, "
+    f"0 0 0 4px {a['fill']}; }}\n"
+    for k, a in TOKENS["accents"].items()) + """
 .kiwi-list row { border-bottom: 1px solid alpha(currentColor, 0.08); }
 .kiwi-list row:last-child { border-bottom: none; }
 .kiwi-list { padding: 0; }

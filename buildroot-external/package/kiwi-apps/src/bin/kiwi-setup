@@ -35,6 +35,10 @@ T = {
     "Type here to test": "Tapez ici pour tester",
     "Network": "Réseau",
     "You are connected.": "Vous êtes connecté.",
+    "Kiwi OS is running in a virtual machine and uses your computer’s internet connection. It always appears as a wired connection, even if your computer uses Wi-Fi.":
+        "Kiwi OS fonctionne dans une machine virtuelle et utilise la connexion internet de votre ordinateur. "
+        "Elle apparaît toujours comme une connexion filaire, même si votre ordinateur est en Wi-Fi.",
+    "Looking for a network…": "Recherche d’un réseau…",
     "No connection yet.": "Pas encore de connexion.",
     "Kiwi OS connects automatically when a network cable or a virtual network is available.":
         "Kiwi OS se connecte automatiquement dès qu’un câble ou un réseau virtuel est disponible.",
@@ -250,19 +254,33 @@ class Setup(Gtk.ApplicationWindow):
             if len(parts) >= 4:
                 ip = parts[3].split("/")[0]
                 break
+        vm = sh("cat", "/sys/class/dmi/id/product_name")
+        in_vm = any(k in vm for k in ("VirtualBox", "QEMU", "Standard PC", "VMware", "KVM"))
         if ip:
             status = Gtk.Label(label=self.t("You are connected."), xalign=0)
             status.get_style_context().add_class("success")
             status.get_style_context().add_class("heading")
             self.net_status.add(status)
-            self.net_status.add(dim(f"{self.t('IP address')}: {ip}" if not self.lang.startswith("fr")
-                                    else f"{self.t('IP address')} : {ip}"))
+            colon = "\u202f:" if self.lang.startswith("fr") else ":"
+            self.net_status.add(dim(f"{self.t('IP address')}{colon} {ip}"))
+            if in_vm:
+                self.net_status.add(dim(self.t(
+                    "Kiwi OS is running in a virtual machine and uses your computer’s internet connection. "
+                    "It always appears as a wired connection, even if your computer uses Wi-Fi.")))
         else:
-            status = Gtk.Label(label=self.t("No connection yet."), xalign=0)
+            status = Gtk.Label(label=self.t("Looking for a network…"), xalign=0)
             status.get_style_context().add_class("heading")
             self.net_status.add(status)
             self.net_status.add(dim(self.t("Kiwi OS connects automatically when a network cable or a virtual "
                                            "network is available.")))
+            # check again every 2 seconds while this screen is visible
+            if not getattr(self, "_net_timer", None):
+                def again():
+                    self._net_timer = None
+                    if self.stack.get_visible_child_name() == "network":
+                        self.refresh_network()
+                    return False
+                self._net_timer = GLib.timeout_add_seconds(2, again)
         self.net_status.show_all()
 
     def page_done(self):

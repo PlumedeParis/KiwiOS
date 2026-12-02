@@ -7,3 +7,5 @@ Shut down|Éteindre
 Power|Alimentation
 Search applications|Rechercher des applications
 Offline|Hors ligne
+Start|Démarrer
+Screenshot saved|Capture d’écran enregistrée

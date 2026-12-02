@@ -1,0 +1,208 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Kiwi OS Start menu: search, all apps in a grid, and power actions.
+
+Opens above the taskbar (Super key or the Start button). Running it again
+while it is open closes it.
+"""
+import os
+import pwd
+import signal
+import subprocess
+import sys
+
+sys.path.insert(0, "/usr/lib/kiwi")
+import gi  # noqa: E402
+
+from kiwi_common import Gdk, Gio, GLib, Gtk, _, add_css, avatar, token  # noqa: E402
+
+gi.require_version("GtkLayerShell", "0.1")
+from gi.repository import GtkLayerShell  # noqa: E402
+
+PIDFILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "kiwi-menu.pid")
+COLUMNS = 6
+
+T = {"Search apps": "Rechercher des applications", "All apps": "Toutes les applications",
+     "No apps found": "Aucune application trouvée", "Lock": "Verrouiller", "Log Out": "Se déconnecter",
+     "Restart": "Redémarrer", "Shut Down": "Éteindre"}
+
+
+def tr(text):
+    return T.get(text, text) if os.environ.get("LANG", "").startswith("fr") else text
+
+
+def toggle_existing():
+    """If a menu is already open, close it and return True."""
+    try:
+        pid = int(open(PIDFILE).read().strip())
+        os.kill(pid, signal.SIGTERM)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+class Menu(Gtk.Window):
+    def __init__(self):
+        super().__init__(title="Start")
+        GtkLayerShell.init_for_window(self)
+        GtkLayerShell.set_layer(self, GtkLayerShell.Layer.OVERLAY)
+        GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.BOTTOM, True)
+        GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.LEFT, True)
+        GtkLayerShell.set_margin(self, GtkLayerShell.Edge.BOTTOM, 52)
+        GtkLayerShell.set_margin(self, GtkLayerShell.Edge.LEFT, 8)
+        GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.EXCLUSIVE)
+        GtkLayerShell.set_namespace(self, "kiwi-menu")
+        self.get_style_context().add_class("kiwi-menu")
+        visual = self.get_screen().get_rgba_visual()
+        if visual:
+            self.set_visual(visual)          # transparent corners around the rounded body
+        self.set_app_paintable(True)
+        self.set_size_request(640, 560)
+
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, border_width=20)
+        box.get_style_context().add_class("kiwi-menu-body")
+        self.add(box)
+
+        self.search = Gtk.SearchEntry(placeholder_text=tr("Search apps"))
+        self.search.connect("search-changed", lambda *_a: self.filter())
+        self.search.connect("activate", lambda *_a: self.launch_first())
+        box.pack_start(self.search, False, False, 0)
+
+        title = Gtk.Label(label=tr("All apps"), xalign=0)
+        title.get_style_context().add_class("heading")
+        title.set_margin_top(4)
+        box.pack_start(title, False, False, 0)
+
+        self.grid = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=COLUMNS,
+                                min_children_per_line=COLUMNS, homogeneous=True, row_spacing=4,
+                                column_spacing=4, valign=Gtk.Align.START, activate_on_single_click=True)
+        self.grid.set_filter_func(self.matches)
+        self.grid.connect("child-activated", lambda _g, child: self.launch(child.app))
+        sw = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        sw.add(self.grid)
+        box.pack_start(sw, True, True, 0)
+        self.empty = Gtk.Label(label=tr("No apps found"))
+        self.empty.get_style_context().add_class("dim-label")
+        box.pack_start(self.empty, False, False, 0)
+
+        self.apps = sorted((a for a in Gio.AppInfo.get_all() if a.should_show()),
+                           key=lambda a: a.get_display_name().lower())
+        for app in self.apps:
+            self.grid.add(self.tile(app))
+
+        # bottom row: user, power actions
+        foot = Gtk.Box(spacing=6)
+        foot.get_style_context().add_class("kiwi-menu-foot")
+        user = pwd.getpwuid(os.getuid())
+        name = user.pw_gecos.split(",")[0] or user.pw_name
+        who = Gtk.Box(spacing=10)
+        who.add(avatar(name, 32))
+        who.add(Gtk.Label(label=name))
+        foot.pack_start(who, False, False, 0)
+        for icon, label, cmd in (("system-shutdown-symbolic", tr("Shut Down"), ["sudo", "poweroff"]),
+                                 ("system-reboot-symbolic", tr("Restart"), ["sudo", "reboot"]),
+                                 ("system-log-out-symbolic", tr("Log Out"), ["labwc", "--exit"]),
+                                 ("system-lock-screen-symbolic", tr("Lock"), ["kiwi-lock"])):
+            b = Gtk.Button.new_from_icon_name(icon, Gtk.IconSize.BUTTON)
+            b.set_tooltip_text(label)
+            b.get_style_context().add_class("flat")
+            b.connect("clicked", lambda _b, c=cmd: self.run(c))
+            foot.pack_end(b, False, False, 0)
+        box.pack_end(foot, False, False, 0)
+
+        self.connect("key-press-event", self.on_key)
+        self.connect("focus-out-event", lambda *_a: self.close_soon())
+
+    def tile(self, app):
+        child = Gtk.FlowBoxChild()
+        child.app = app
+        child.get_style_context().add_class("kiwi-tile")
+        col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin=8)
+        icon = app.get_icon()
+        img = Gtk.Image.new_from_gicon(icon, Gtk.IconSize.DIALOG) if icon else Gtk.Image()
+        img.set_pixel_size(40)
+        col.add(img)
+        lbl = Gtk.Label(label=app.get_display_name(), justify=Gtk.Justification.CENTER,
+                        max_width_chars=10, ellipsize=3, lines=2, wrap=True)
+        lbl.get_style_context().add_class("caption")
+        col.add(lbl)
+        child.add(col)
+        child.set_tooltip_text(app.get_description() or app.get_display_name())
+        return child
+
+    def matches(self, child):
+        q = self.search.get_text().strip().lower()
+        if not q:
+            return True
+        a = child.app
+        hay = " ".join(filter(None, [a.get_display_name(), a.get_description() or "",
+                                     " ".join(a.get_keywords() if hasattr(a, "get_keywords") else [])]))
+        return q in hay.lower()
+
+    def filter(self):
+        self.grid.invalidate_filter()
+        visible = [c for c in self.grid.get_children() if self.matches(c)]
+        self.empty.set_visible(not visible)
+
+    def launch_first(self):
+        for c in self.grid.get_children():
+            if self.matches(c):
+                self.launch(c.app)
+                return
+
+    def launch(self, app):
+        try:
+            app.launch([], None)
+        except GLib.Error:
+            pass
+        Gtk.main_quit()
+
+    def run(self, cmd):
+        subprocess.Popen(cmd, start_new_session=True,
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        Gtk.main_quit()
+
+    def close_soon(self):
+        GLib.timeout_add(150, lambda: Gtk.main_quit() or False)
+        return False
+
+    def on_key(self, _w, event):
+        if Gdk.keyval_name(event.keyval) in ("Escape", "Super_L"):
+            Gtk.main_quit()
+            return True
+        if not self.search.has_focus() and event.string and event.string.isprintable():
+            self.search.grab_focus()
+        return False
+
+
+def main():
+    if toggle_existing():
+        return 0
+    with open(PIDFILE, "w") as f:
+        f.write(str(os.getpid()))
+    signal.signal(signal.SIGTERM, lambda *_a: GLib.idle_add(Gtk.main_quit))
+    Gtk.init(sys.argv)
+    add_css(f"""
+    window.kiwi-menu {{ background-color: transparent; }}
+    .kiwi-menu-body {{ background-color: {token('elevated')}; border: 1px solid {token('border')};
+                      border-radius: 12px; }}
+    .kiwi-tile {{ border-radius: 8px; }}
+    .kiwi-tile:hover {{ background-color: {token('hover')}; }}
+    .kiwi-menu-foot {{ border-top: 1px solid {token('border')}; padding-top: 12px; }}
+    """)
+    win = Menu()
+    win.show_all()
+    win.empty.hide()
+    win.search.grab_focus()
+    try:
+        Gtk.main()
+    finally:
+        try:
+            os.unlink(PIDFILE)
+        except OSError:
+            pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -43,8 +43,10 @@
     <repeatRate>30</repeatRate>
     <repeatDelay>400</repeatDelay>
     <default />
-    <keybind key="Super_L" onRelease="yes"><action name="Execute" command="kiwi-launcher" /></keybind>
-    <keybind key="A-F1"><action name="Execute" command="kiwi-launcher" /></keybind>
+    <keybind key="Super_L" onRelease="yes"><action name="Execute" command="kiwi-menu" /></keybind>
+    <keybind key="Print"><action name="Execute" command="kiwi-screenshot" /></keybind>
+    <keybind key="W-S-s"><action name="Execute" command="kiwi-screenshot" /></keybind>
+    <keybind key="A-F1"><action name="Execute" command="kiwi-menu" /></keybind>
     <keybind key="W-l"><action name="Execute" command="kiwi-lock" /></keybind>
     <keybind key="C-A-l"><action name="Execute" command="kiwi-lock" /></keybind>
     <keybind key="C-A-t"><action name="Execute" command="foot" /></keybind>

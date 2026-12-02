@@ -8,5 +8,6 @@ menu "Kiwi OS packages"
 	source "$BR2_EXTERNAL_KIWIOS_PATH/package/kiwi-fonts/Config.in"
 	source "$BR2_EXTERNAL_KIWIOS_PATH/package/gtk-session-lock/Config.in"
 	source "$BR2_EXTERNAL_KIWIOS_PATH/package/kiwi-auth/Config.in"
+	source "$BR2_EXTERNAL_KIWIOS_PATH/package/grim/Config.in"
 	source "$BR2_EXTERNAL_KIWIOS_PATH/package/kiwi-apps/Config.in"
 endmenu

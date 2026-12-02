@@ -1,0 +1,38 @@
+#!/bin/sh
+#
+# kiwi-pin - helper for the pinned apps on the taskbar (Waybar image modules).
+#
+#   kiwi-pin start            icon path and tooltip for the Start button
+#   kiwi-pin icon <app-id>    icon path and localised name of an application
+#   kiwi-pin run <app-id>     start the application
+#
+APPS=/usr/share/applications
+
+find_icon() {
+	for s in 48x48 32x32 64x64 24x24; do
+		f="/usr/share/icons/hicolor/$s/apps/$1.png"
+		[ -e "$f" ] && { echo "$f"; return 0; }
+	done
+	echo ""
+}
+
+key() { sed -n "s/^$2=//p" "$1" | head -n1; }
+
+case "$1" in
+	start)
+		echo /usr/share/kiwi/kiwi-monogram-64.png
+		kiwi-l10n Start ;;
+	icon)
+		f="$APPS/$2.desktop"
+		[ -r "$f" ] || exit 0
+		find_icon "$(key "$f" Icon)"
+		name=
+		case "${LANG:-en}" in fr*) name=$(key "$f" 'Name\[fr\]') ;; esac
+		echo "${name:-$(key "$f" Name)}" ;;
+	run)
+		f="$APPS/$2.desktop"
+		[ -r "$f" ] || exit 1
+		cmd=$(key "$f" Exec | sed 's/ %[a-zA-Z]//g')
+		exec setsid sh -c "$cmd" >/dev/null 2>&1 ;;
+	*) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac

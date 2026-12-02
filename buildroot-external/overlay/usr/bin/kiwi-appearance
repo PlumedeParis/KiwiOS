@@ -5,8 +5,9 @@
 #   kiwi-appearance                 apply the saved settings (and reload the desktop)
 #   kiwi-appearance --init          write the config files only (before the desktop starts)
 #   kiwi-appearance set style dark|light|highcontrast
-#   kiwi-appearance set wallpaper slate|contour|grid|arcs|dune|prism
-#   kiwi-appearance get style|wallpaper
+#   kiwi-appearance set wallpaper slate|contour|grid|arcs|dune|prism|/path/to/picture
+#   kiwi-appearance set accent blue|teal|purple|pink|orange|green|graphite
+#   kiwi-appearance get style|wallpaper|accent
 #
 # Settings are stored in ~/.config/kiwi/appearance.conf.
 #
@@ -17,16 +18,23 @@ WALLS=/usr/share/backgrounds/kiwi
 
 KIWI_STYLE=dark
 KIWI_WALLPAPER=slate
+KIWI_ACCENT=blue
 [ -r /etc/kiwi/boot.conf ] && . /etc/kiwi/boot.conf
 [ "${KIWI_CONTRAST:-}" = high ] && KIWI_STYLE=highcontrast
 [ -r "$CONF" ] && . "$CONF"
 
 save() {
 	mkdir -p "${CONF%/*}"
-	printf 'KIWI_STYLE=%s\nKIWI_WALLPAPER=%s\n' "$KIWI_STYLE" "$KIWI_WALLPAPER" > "$CONF"
+	printf "KIWI_STYLE=%s\nKIWI_WALLPAPER='%s'\nKIWI_ACCENT=%s\n" \
+		"$KIWI_STYLE" "$KIWI_WALLPAPER" "$KIWI_ACCENT" > "$CONF"
 }
 
 wallpaper_file() {
+	# a picture chosen by the user
+	case "$KIWI_WALLPAPER" in
+		/*) [ -r "$KIWI_WALLPAPER" ] && { echo "$KIWI_WALLPAPER"; return; }
+		    KIWI_WALLPAPER=slate ;;
+	esac
 	variant=dark
 	[ "$KIWI_STYLE" = light ] && variant=light
 	res=1080p
@@ -38,12 +46,24 @@ wallpaper_file() {
 	echo "$WALLS/$KIWI_WALLPAPER-$variant-$res.jpg"
 }
 
-write_files() {
-	case "$KIWI_STYLE" in
-		light)        gtk=Kiwi;              dark=0; labwc=Kiwi-Light ;;
-		highcontrast) gtk=Kiwi-HighContrast; dark=1; labwc=Kiwi-HighContrast ;;
-		*)            gtk=Kiwi;              dark=1; labwc=Kiwi-Dark; KIWI_STYLE=dark ;;
+accent_label() {
+	case "$1" in
+		teal) echo Teal ;; purple) echo Purple ;; pink) echo Pink ;; orange) echo Orange ;;
+		green) echo Green ;; graphite) echo Graphite ;; *) echo "" ;;
 	esac
+}
+
+write_files() {
+	label=$(accent_label "$KIWI_ACCENT")
+	[ -n "$label" ] || KIWI_ACCENT=blue
+	suffix=${label:+-$label}
+	case "$KIWI_STYLE" in
+		light)        gtk=Kiwi$suffix;       dark=0; labwc=Kiwi-Light$suffix ;;
+		highcontrast) gtk=Kiwi-HighContrast; dark=1; labwc=Kiwi-HighContrast ;;
+		*)            gtk=Kiwi$suffix;       dark=1; labwc=Kiwi-Dark$suffix; KIWI_STYLE=dark ;;
+	esac
+	tdir=$KIWI_STYLE
+	[ "$KIWI_ACCENT" != blue ] && [ "$KIWI_STYLE" != highcontrast ] && tdir=$KIWI_STYLE-$KIWI_ACCENT
 	mkdir -p "$CONF_DIR/gtk-3.0" "$CONF_DIR/labwc" "$CONF_DIR/waybar" "$CONF_DIR/foot" "$CONF_DIR/fuzzel"
 	cat > "$CONF_DIR/gtk-3.0/settings.ini" <<EOF
 [Settings]
@@ -59,9 +79,9 @@ gtk-decoration-layout=:minimize,maximize,close
 gtk-enable-event-sounds=0
 EOF
 	ln -sf "/usr/share/themes/$labwc/openbox-3/themerc" "$CONF_DIR/labwc/themerc-override"
-	printf '@import "%s/%s/waybar.css";\n' "$THEMES" "$KIWI_STYLE" > "$CONF_DIR/waybar/style.css"
+	printf '@import "%s/%s/waybar.css";\n' "$THEMES" "$tdir" > "$CONF_DIR/waybar/style.css"
 	cp "$THEMES/$KIWI_STYLE/foot.ini" "$CONF_DIR/foot/colors.ini"
-	cp "$THEMES/$KIWI_STYLE/fuzzel.ini" "$CONF_DIR/fuzzel/fuzzel.ini"
+	cp "$THEMES/$tdir/fuzzel.ini" "$CONF_DIR/fuzzel/fuzzel.ini"
 }
 
 reload() {
@@ -79,15 +99,22 @@ case "$1" in
 		case "$2" in
 			style) echo "$KIWI_STYLE" ;;
 			wallpaper) echo "$KIWI_WALLPAPER" ;;
+			accent) echo "$KIWI_ACCENT" ;;
 		esac ;;
 	set)
 		case "$2" in
 			style)
 				case "$3" in dark|light|highcontrast) KIWI_STYLE=$3 ;; *) echo "unknown style: $3" >&2; exit 1 ;; esac ;;
 			wallpaper)
-				[ -e "$WALLS/$3-dark-1080p.jpg" ] || { echo "unknown wallpaper: $3" >&2; exit 1; }
+				case "$3" in
+					/*) [ -r "$3" ] || { echo "cannot read: $3" >&2; exit 1; } ;;
+					*) [ -e "$WALLS/$3-dark-1080p.jpg" ] || { echo "unknown wallpaper: $3" >&2; exit 1; } ;;
+				esac
 				KIWI_WALLPAPER=$3 ;;
-			*) echo "usage: kiwi-appearance set style|wallpaper VALUE" >&2; exit 1 ;;
+			accent)
+				[ -n "$(accent_label "$3")" ] || [ "$3" = blue ] || { echo "unknown accent: $3" >&2; exit 1; }
+				KIWI_ACCENT=$3 ;;
+			*) echo "usage: kiwi-appearance set style|wallpaper|accent VALUE" >&2; exit 1 ;;
 		esac
 		save; write_files; reload ;;
 	""|--apply) write_files; reload ;;

@@ -1,0 +1,46 @@
+#!/bin/sh
+#
+# kiwi-browser - start the web browser (NetSurf).
+#
+#   kiwi-browser [URL]             normal window; the start page follows Light/Dark
+#   kiwi-browser --private [URL]   private window: history, cookies and cache are kept
+#                                  in a temporary folder that is deleted when it closes
+#
+# Search uses DuckDuckGo (also from the address bar). Ads are blocked and
+# "Do Not Track" is sent.
+#
+CONF="${XDG_CONFIG_HOME:-$HOME/.config}/netsurf"
+START=/usr/share/kiwi/start
+style=$(kiwi-appearance get style 2>/dev/null)
+page=dark
+[ "$style" = light ] && page=light
+case "${LANG:-en}" in fr*) lang=-fr ;; *) lang= ;; esac
+
+set_option() { # set_option <file> <name> <value>
+	if grep -q "^$2:" "$1" 2>/dev/null; then
+		sed -i "s|^$2:.*|$2:$3|" "$1"
+	else
+		echo "$2:$3" >> "$1"
+	fi
+}
+
+if [ "$1" = "--private" ]; then
+	shift
+	dir=$(mktemp -d /tmp/kiwi-private.XXXXXX) || exit 1
+	mkdir -p "$dir/config/netsurf" "$dir/cache" "$dir/data"
+	cp "$CONF/Choices" "$CONF/SearchEngines" "$dir/config/netsurf/" 2>/dev/null
+	c="$dir/config/netsurf/Choices"
+	set_option "$c" homepage_url "file://$START/private-$page$lang.html"
+	set_option "$c" block_advertisements 1
+	set_option "$c" do_not_track 1
+	set_option "$c" send_referer 0
+	XDG_CONFIG_HOME="$dir/config" XDG_CACHE_HOME="$dir/cache" XDG_DATA_HOME="$dir/data" \
+		netsurf-gtk3 "${1:-file://$START/private-$page$lang.html}"
+	rm -rf -- "${dir:?}"
+	exit 0
+fi
+
+mkdir -p "$CONF"
+[ -e "$CONF/Choices" ] || cp /etc/skel/.config/netsurf/Choices "$CONF/Choices" 2>/dev/null
+set_option "$CONF/Choices" homepage_url "file://$START/$page$lang.html"
+exec netsurf-gtk3 "${1:-file://$START/$page$lang.html}"

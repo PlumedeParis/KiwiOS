@@ -1,4 +1,4 @@
-/* Kiwi panel (highcontrast). Generated from design/tokens.json by scripts/gen-theme.py - do not edit. */
+/* Kiwi taskbar (highcontrast). Generated from design/tokens.json by scripts/gen-theme.py - do not edit. */
 * {
   font-family: "Inter", "Kiwi Icons", sans-serif;
   font-size: 13px;
@@ -10,30 +10,49 @@
 window#waybar {
   background: #000000;
   color: #FFFFFF;
-  border-bottom: 2px solid #FFFFFF;
+  border-top: 2px solid #FFFFFF;
 }
 tooltip { background: #000000; border: 1px solid #FFFFFF; border-radius: 6px; }
 tooltip label { color: #FFFFFF; }
 
-.modules-left, .modules-right { margin: 0 6px; }
-#custom-apps, #taskbar button, #clock, #custom-kbd, #custom-network, #custom-volume, #custom-power {
+.modules-left { margin-left: 6px; }
+.modules-right { margin-right: 6px; }
+
+/* Start button and pinned apps */
+#image {
+  padding: 0 9px;
+  margin: 5px 1px;
+  border-radius: 6px;
+  transition: background-color 120ms;
+}
+#image:hover { background: #22272D; }
+#image.start { padding: 0 11px; margin-right: 6px; }
+#image.pin-settings { margin-right: 8px; }
+
+/* Open windows */
+#taskbar button {
   padding: 0 10px;
-  margin: 3px 1px;
+  margin: 5px 2px;
   border-radius: 6px;
   color: #FFFFFF;
   background: transparent;
+  box-shadow: inset 0 -2px transparent;
   transition: background-color 120ms;
 }
-#custom-apps { font-weight: 600; }
-#custom-network, #custom-volume, #custom-power { font-family: "Kiwi Icons", "Inter"; font-size: 15px; }
-#custom-apps:hover, #taskbar button:hover, #clock:hover, #custom-kbd:hover,
-#custom-network:hover, #custom-volume:hover, #custom-power:hover { background: #22272D; }
-
-#taskbar button { color: #FFFFFF; padding: 0 10px; }
+#taskbar button:hover { background: #22272D; }
 #taskbar button.active { color: #FFFFFF; background: #0F1114; box-shadow: inset 0 -2px #8FB0FF; }
 #taskbar button label { font-size: 12px; }
 
-#clock { font-weight: 600; }
+/* Status area and clock */
+#custom-kbd, #custom-network, #custom-volume, #clock {
+  padding: 0 9px;
+  margin: 5px 1px;
+  border-radius: 6px;
+  color: #FFFFFF;
+  transition: background-color 120ms;
+}
+#custom-kbd:hover, #custom-network:hover, #custom-volume:hover, #clock:hover { background: #22272D; }
+#custom-network, #custom-volume { font-family: "Kiwi Icons", "Inter"; font-size: 15px; }
 #custom-kbd { font-size: 12px; font-weight: 600; color: #FFFFFF; }
-#custom-network.disconnected { color: #C9CED4; }
-#custom-volume.muted { color: #C9CED4; }
+#clock { font-size: 12px; padding: 0 12px; }
+#custom-network.disconnected, #custom-volume.muted { color: #C9CED4; }

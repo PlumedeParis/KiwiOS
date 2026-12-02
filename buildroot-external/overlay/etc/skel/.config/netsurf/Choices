@@ -1,4 +1,4 @@
-homepage_url:file:///usr/share/kiwi/start/index.html
+homepage_url:file:///usr/share/kiwi/start/dark.html
 font_sans:Inter
 font_serif:Inter
 font_mono:JetBrains Mono
@@ -12,3 +12,7 @@ show_single_tab:0
 button_type:2
 window_width:1100
 window_height:720
+search_url_bar:1
+search_provider:0
+block_advertisements:1
+do_not_track:1

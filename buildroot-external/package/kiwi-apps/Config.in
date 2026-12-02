@@ -7,6 +7,7 @@ config BR2_PACKAGE_KIWI_APPS
 	select BR2_PACKAGE_GOBJECT_INTROSPECTION
 	select BR2_PACKAGE_GTK_SESSION_LOCK
 	select BR2_PACKAGE_KIWI_AUTH
+	select BR2_PACKAGE_GRIM
 	help
 	  The small Kiwi OS desktop applications (Python + GTK3):
 	  Setup, Settings, Files, Text Editor, Image Viewer,

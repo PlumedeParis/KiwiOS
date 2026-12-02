@@ -4,10 +4,16 @@ Name=Web Browser
 Name[fr]=Navigateur web
 Comment=Browse the web
 Comment[fr]=Naviguer sur le web
-Exec=netsurf-gtk3 %U
+Exec=kiwi-browser %U
 Icon=kiwi-browser
 Categories=Network;WebBrowser;
 Keywords=internet;web;browser;
 Keywords[fr]=internet;web;navigateur;
 StartupNotify=false
 MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;
+Actions=private;
+
+[Desktop Action private]
+Name=New Private Window
+Name[fr]=Nouvelle fenêtre privée
+Exec=kiwi-browser --private

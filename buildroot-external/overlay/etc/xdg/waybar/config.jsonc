@@ -1,47 +1,68 @@
-// Kiwi OS panel. Generated from design/tokens.json by scripts/gen-theme.py - do not edit.
+// Kiwi OS taskbar. Generated from design/tokens.json by scripts/gen-theme.py - do not edit.
 {
   "layer": "top",
-  "position": "top",
-  "height": 32,
+  "position": "bottom",
+  "height": 44,
   "spacing": 0,
   "modules-left": [
-    "custom/apps",
+    "image#start",
+    "image#pin-files",
+    "image#pin-browser",
+    "image#pin-terminal",
+    "image#pin-editor",
+    "image#pin-settings",
     "wlr/taskbar"
   ],
-  "modules-center": [
-    "clock"
-  ],
+  "modules-center": [],
   "modules-right": [
     "custom/kbd",
     "custom/network",
     "custom/volume",
-    "custom/power"
+    "clock"
   ],
-  "custom/apps": {
-    "format": "󰀀  {}",
-    "exec": "kiwi-l10n Applications",
+  "image#start": {
+    "exec": "kiwi-pin start",
     "interval": "once",
-    "tooltip": false,
-    "on-click": "kiwi-launcher"
+    "size": 26,
+    "on-click": "kiwi-menu"
+  },
+  "image#pin-files": {
+    "exec": "kiwi-pin icon org.kiwios.Files",
+    "interval": "once",
+    "size": 24,
+    "on-click": "kiwi-pin run org.kiwios.Files"
+  },
+  "image#pin-browser": {
+    "exec": "kiwi-pin icon netsurf-gtk3",
+    "interval": "once",
+    "size": 24,
+    "on-click": "kiwi-pin run netsurf-gtk3"
+  },
+  "image#pin-terminal": {
+    "exec": "kiwi-pin icon foot",
+    "interval": "once",
+    "size": 24,
+    "on-click": "kiwi-pin run foot"
+  },
+  "image#pin-editor": {
+    "exec": "kiwi-pin icon org.kiwios.TextEditor",
+    "interval": "once",
+    "size": 24,
+    "on-click": "kiwi-pin run org.kiwios.TextEditor"
+  },
+  "image#pin-settings": {
+    "exec": "kiwi-pin icon org.kiwios.Settings",
+    "interval": "once",
+    "size": 24,
+    "on-click": "kiwi-pin run org.kiwios.Settings"
   },
   "wlr/taskbar": {
-    "format": "{icon} {title:.28}",
-    "icon-size": 16,
+    "format": "{icon} {title:.22}",
+    "icon-size": 20,
     "icon-theme": "Adwaita",
     "on-click": "activate",
     "on-click-middle": "close",
-    "tooltip-format": "{title}",
-    "ignore-list": []
-  },
-  "clock": {
-    "format": "{:%a %e %b  %H:%M}",
-    "tooltip-format": "<tt>{calendar}</tt>",
-    "calendar": {
-      "mode": "month",
-      "format": {
-        "today": "<b><u>{}</u></b>"
-      }
-    }
+    "tooltip-format": "{title}"
   },
   "custom/kbd": {
     "exec": "kiwi-kbd-indicator",
@@ -69,9 +90,15 @@
     "on-scroll-down": "kiwi-volume down",
     "on-click-right": "kiwi-settings --page sound"
   },
-  "custom/power": {
-    "format": "󰀉",
-    "tooltip": false,
-    "on-click": "kiwi-power"
+  "clock": {
+    "format": "{:%H:%M\n%e %b %Y}",
+    "justify": "center",
+    "tooltip-format": "<tt>{calendar}</tt>",
+    "calendar": {
+      "mode": "month",
+      "format": {
+        "today": "<b><u>{}</u></b>"
+      }
+    }
   }
 }

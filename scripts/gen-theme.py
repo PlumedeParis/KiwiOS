@@ -34,8 +34,32 @@ def color(ref):
     return ref if ref.startswith("#") else PAL[ref]
 
 
+ACCENTS = T["accents"]
+ACCENT = "blue"          # accent used by roles(); main() loops over all accents
+
+
 def roles(variant):
-    return {k: color(v) for k, v in T["themes"][variant].items()}
+    r = {k: color(v) for k, v in T["themes"][variant].items()}
+    if variant != "highcontrast":
+        a = ACCENTS[ACCENT]
+        r["accent"], r["accent-hover"] = a["fill"], a["hover"]
+        r["accent-text"] = a["text-dark"] if variant == "dark" else a["text-light"]
+        r["focus"] = a["text-dark"] if variant == "dark" else a["fill"]
+    return r
+
+
+def accent_dir(style, accent):
+    """theme/<dir> for Waybar and fuzzel files."""
+    return style if accent == "blue" or style == "highcontrast" else f"{style}-{accent}"
+
+
+def gtk_name(accent):
+    return "Kiwi" if accent == "blue" else "Kiwi-" + ACCENTS[accent]["label"]
+
+
+def labwc_name(style, accent):
+    base = {"dark": "Kiwi-Dark", "light": "Kiwi-Light", "highcontrast": "Kiwi-HighContrast"}[style]
+    return base if accent == "blue" or style == "highcontrast" else f"{base}-{ACCENTS[accent]['label']}"
 
 
 def rgb(h):
@@ -70,6 +94,20 @@ def write(path, text):
 
 # --------------------------------------------------------------------- checks
 def check_contrast():
+    global ACCENT
+    failures = []
+    for ACCENT in ACCENTS:
+        failures += _check_contrast()
+    ACCENT = "blue"
+    if failures:
+        print("WCAG contrast check FAILED:")
+        for f in failures:
+            print("  ", f)
+        sys.exit(1)
+    print(f"  contrast check: all pairs meet WCAG AA ({len(ACCENTS)} accent colours)")
+
+
+def _check_contrast():
     failures = []
     pairs = [
         ("fg", "bg"), ("fg", "view"), ("fg", "chrome"), ("fg", "elevated"),
@@ -85,18 +123,13 @@ def check_contrast():
             ratio = contrast(r[fg], r[bg])
             req = 4.5 if (v == "highcontrast" and fg in ("accent-fg", "error", "success")) else need
             if ratio < req:
-                failures.append(f"{v}: {fg} {r[fg]} on {bg} {r[bg]} = {ratio:.2f} (< {req})")
+                failures.append(f"{ACCENT}/{v}: {fg} {r[fg]} on {bg} {r[bg]} = {ratio:.2f} (< {req})")
         if contrast("#FFFFFF", r["destructive"]) < 4.5:
             failures.append(f"{v}: white on destructive = {contrast('#FFFFFF', r['destructive']):.2f}")
         # UI component contrast (WCAG 1.4.11): focus ring and borders of inputs
         if contrast(r["focus"], r["view"]) < 3:
-            failures.append(f"{v}: focus ring contrast {contrast(r['focus'], r['view']):.2f} < 3")
-    if failures:
-        print("WCAG contrast check FAILED:")
-        for f in failures:
-            print("  ", f)
-        sys.exit(1)
-    print("  contrast check: all pairs meet WCAG AA")
+            failures.append(f"{ACCENT}/{v}: focus ring contrast {contrast(r['focus'], r['view']):.2f} < 3")
+    return failures
 
 
 # ------------------------------------------------------------------------ GTK
@@ -286,10 +319,14 @@ osd.window-switcher.style-classic.item.active.bg.color: {r['hover']}
 
 
 # --------------------------------------------------------------------- waybar
+PINNED = ["org.kiwios.Files", "netsurf-gtk3", "foot", "org.kiwios.TextEditor", "org.kiwios.Settings"]
+
+
 def waybar_css(v):
     r = roles(v)
     hc = v == "highcontrast"
-    return f"""/* Kiwi panel ({v}). {GENERATED} */
+    rm = RADIUS["md"]
+    return f"""/* Kiwi taskbar ({v}). {GENERATED} */
 * {{
   font-family: "{TYPE['ui']}", "Kiwi Icons", sans-serif;
   font-size: 13px;
@@ -301,56 +338,71 @@ def waybar_css(v):
 window#waybar {{
   background: {r['panel']};
   color: {r['panel-fg']};
-  border-bottom: {'2px' if hc else '1px'} solid {r['border']};
+  border-top: {'2px' if hc else '1px'} solid {r['border']};
 }}
-tooltip {{ background: {r['elevated']}; border: 1px solid {r['border']}; border-radius: {RADIUS['md']}px; }}
+tooltip {{ background: {r['elevated']}; border: 1px solid {r['border']}; border-radius: {rm}px; }}
 tooltip label {{ color: {r['fg']}; }}
 
-.modules-left, .modules-right {{ margin: 0 6px; }}
-#custom-apps, #taskbar button, #clock, #custom-kbd, #custom-network, #custom-volume, #custom-power {{
-  padding: 0 10px;
-  margin: 3px 1px;
-  border-radius: {RADIUS['md']}px;
-  color: {r['panel-fg']};
-  background: transparent;
+.modules-left {{ margin-left: 6px; }}
+.modules-right {{ margin-right: 6px; }}
+
+/* Start button and pinned apps */
+#image {{
+  padding: 0 9px;
+  margin: 5px 1px;
+  border-radius: {rm}px;
   transition: background-color {MOTION['fast-ms']}ms;
 }}
-#custom-apps {{ font-weight: 600; }}
-#custom-network, #custom-volume, #custom-power {{ font-family: "Kiwi Icons", "{TYPE['ui']}"; font-size: 15px; }}
-#custom-apps:hover, #taskbar button:hover, #clock:hover, #custom-kbd:hover,
-#custom-network:hover, #custom-volume:hover, #custom-power:hover {{ background: {r['hover']}; }}
+#image:hover {{ background: {r['hover']}; }}
+#image.start {{ padding: 0 11px; margin-right: 6px; }}
+#image.pin-settings {{ margin-right: 8px; }}
 
-#taskbar button {{ color: {r['fg-secondary']}; padding: 0 10px; }}
+/* Open windows */
+#taskbar button {{
+  padding: 0 10px;
+  margin: 5px 2px;
+  border-radius: {rm}px;
+  color: {r['fg-secondary']};
+  background: transparent;
+  box-shadow: inset 0 -2px transparent;
+  transition: background-color {MOTION['fast-ms']}ms;
+}}
+#taskbar button:hover {{ background: {r['hover']}; }}
 #taskbar button.active {{ color: {r['panel-fg']}; background: {r['surface-alt']}; box-shadow: inset 0 -2px {r['accent']}; }}
 #taskbar button label {{ font-size: 12px; }}
 
-#clock {{ font-weight: 600; }}
+/* Status area and clock */
+#custom-kbd, #custom-network, #custom-volume, #clock {{
+  padding: 0 9px;
+  margin: 5px 1px;
+  border-radius: {rm}px;
+  color: {r['panel-fg']};
+  transition: background-color {MOTION['fast-ms']}ms;
+}}
+#custom-kbd:hover, #custom-network:hover, #custom-volume:hover, #clock:hover {{ background: {r['hover']}; }}
+#custom-network, #custom-volume {{ font-family: "Kiwi Icons", "{TYPE['ui']}"; font-size: 15px; }}
 #custom-kbd {{ font-size: 12px; font-weight: 600; color: {r['fg-secondary']}; }}
-#custom-network.disconnected {{ color: {r['fg-muted']}; }}
-#custom-volume.muted {{ color: {r['fg-muted']}; }}
+#clock {{ font-size: 12px; padding: 0 12px; }}
+#custom-network.disconnected, #custom-volume.muted {{ color: {r['fg-muted']}; }}
 """
 
 
 def waybar_config():
-    icons = {}
-    path = os.path.join(OVL, "usr/share/kiwi/theme/icons.sh")
-    for line in open(path, encoding="utf-8"):
-        if line.startswith("KIWI_ICON_"):
-            k, v = line.strip().split("=", 1)
-            icons[k[len("KIWI_ICON_"):].lower()] = v.strip("'")
-    i = icons
+    pins = {}
+    for app in PINNED:
+        key = "image#pin-" + {"org.kiwios.Files": "files", "netsurf-gtk3": "browser", "foot": "terminal",
+                              "org.kiwios.TextEditor": "editor", "org.kiwios.Settings": "settings"}[app]
+        pins[key] = {"exec": f"kiwi-pin icon {app}", "interval": "once", "size": 24,
+                     "on-click": f"kiwi-pin run {app}"}
     cfg = {
-        "layer": "top", "position": "top", "height": T["panel"]["height"], "spacing": 0,
-        "modules-left": ["custom/apps", "wlr/taskbar"],
-        "modules-center": ["clock"],
-        "modules-right": ["custom/kbd", "custom/network", "custom/volume", "custom/power"],
-        "custom/apps": {"format": f"{i['layout_grid']}  {{}}", "exec": "kiwi-l10n Applications",
-                        "interval": "once", "tooltip": False, "on-click": "kiwi-launcher"},
-        "wlr/taskbar": {"format": "{icon} {title:.28}", "icon-size": 16, "icon-theme": "Adwaita",
-                        "on-click": "activate", "on-click-middle": "close", "tooltip-format": "{title}",
-                        "ignore-list": []},
-        "clock": {"format": "{:%a %e %b  %H:%M}", "tooltip-format": "<tt>{calendar}</tt>",
-                  "calendar": {"mode": "month", "format": {"today": "<b><u>{}</u></b>"}}},
+        "layer": "top", "position": "bottom", "height": T["panel"]["height"], "spacing": 0,
+        "modules-left": ["image#start", *pins.keys(), "wlr/taskbar"],
+        "modules-center": [],
+        "modules-right": ["custom/kbd", "custom/network", "custom/volume", "clock"],
+        "image#start": {"exec": "kiwi-pin start", "interval": "once", "size": 26, "on-click": "kiwi-menu"},
+        **pins,
+        "wlr/taskbar": {"format": "{icon} {title:.22}", "icon-size": 20, "icon-theme": "Adwaita",
+                        "on-click": "activate", "on-click-middle": "close", "tooltip-format": "{title}"},
         "custom/kbd": {"exec": "kiwi-kbd-indicator", "interval": "once", "signal": 9,
                        "format": "{}", "tooltip": False, "on-click": "kiwi-settings --page keyboard"},
         "custom/network": {"exec": "kiwi-network-status", "return-type": "json", "interval": 5,
@@ -358,9 +410,11 @@ def waybar_config():
         "custom/volume": {"exec": "kiwi-volume status", "return-type": "json", "interval": 30, "signal": 8,
                           "format": "{}", "on-click": "kiwi-volume mute", "on-scroll-up": "kiwi-volume up",
                           "on-scroll-down": "kiwi-volume down", "on-click-right": "kiwi-settings --page sound"},
-        "custom/power": {"format": i["power"], "tooltip": False, "on-click": "kiwi-power"},
+        "clock": {"format": "{:%H:%M\n%e %b %Y}", "justify": "center",
+                  "tooltip-format": "<tt>{calendar}</tt>",
+                  "calendar": {"mode": "month", "format": {"today": "<b><u>{}</u></b>"}}},
     }
-    return f"// Kiwi OS panel. {GENERATED}\n" + json.dumps(cfg, indent=2, ensure_ascii=False) + "\n"
+    return f"// Kiwi OS taskbar. {GENERATED}\n" + json.dumps(cfg, indent=2, ensure_ascii=False) + "\n"
 
 
 # ----------------------------------------------------------------------- foot
@@ -398,8 +452,8 @@ horizontal-pad=16
 vertical-pad=12
 inner-pad=10
 layer=overlay
-anchor=top
-y-margin=44
+anchor=bottom
+y-margin=52
 
 [colors]
 background={h(r['elevated'])}
@@ -429,9 +483,67 @@ def tokens_sh():
 
 
 def tokens_py():
-    data = {"palette": PAL, "themes": {v: roles(v) for v in VARIANTS},
+    data = {"palette": PAL, "themes": {v: roles(v) for v in VARIANTS}, "accents": ACCENTS,
             "typography": TYPE, "radius": RADIUS, "space": T["space"]}
     return f'"""Kiwi OS design tokens. {GENERATED}"""\n\nTOKENS = {json.dumps(data, indent=4)}\n'
+
+
+# ------------------------------------------------------------- browser start
+START_TEXT = {
+    "en": {"title": "New Tab", "private_title": "Private Window", "placeholder": "Search the web",
+           "button": "Search", "hint": "Search privately with DuckDuckGo, or type an address above.",
+           "private_head": "Private window",
+           "private_body": "Pages you visit in this window are not saved. Cookies, history and "
+                           "downloads list are deleted when you close it."},
+    "fr": {"title": "Nouvel onglet", "private_title": "Fenêtre privée", "placeholder": "Rechercher sur le web",
+           "button": "Rechercher",
+           "hint": "Recherchez en toute confidentialité avec DuckDuckGo, ou saisissez une adresse ci-dessus.",
+           "private_head": "Fenêtre privée",
+           "private_body": "Les pages visitées dans cette fenêtre ne sont pas enregistrées. Les cookies "
+                           "et l’historique sont supprimés à sa fermeture."},
+}
+
+
+def start_page(v, private, lang):
+    r = roles(v)
+    t = START_TEXT[lang]
+    logo = "kiwi-lockup-light-48.png" if v == "dark" else "kiwi-lockup-dark-48.png"
+    banner = ""
+    if private:
+        banner = f"""  <div class="private"><b>{t['private_head']}</b><br>{t['private_body']}</div>\n"""
+    return f"""<!DOCTYPE html>
+<!-- {GENERATED} -->
+<html lang="{lang}">
+<head>
+<meta charset="utf-8">
+<title>{t['private_title'] if private else t['title']}</title>
+<style>
+html, body {{ margin: 0; padding: 0; background: {r['bg']}; color: {r['fg']}; font-family: Inter, sans-serif; }}
+.page {{ width: 580px; margin: 0 auto; padding-top: 14%; text-align: center; }}
+img {{ height: 40px; margin-bottom: 32px; }}
+form {{ margin: 0; }}
+input.q {{ width: 420px; padding: 10px 14px; font-size: 15px; color: {r['fg']}; background: {r['view']};
+          border: 1px solid {r['border-strong']}; border-radius: 6px; }}
+input.go {{ padding: 10px 18px; font-size: 15px; color: {r['accent-fg']}; background: {r['accent']};
+           border: 1px solid {r['accent']}; border-radius: 6px; font-weight: 600; }}
+p {{ color: {r['fg-muted']}; font-size: 13px; margin-top: 18px; }}
+.private {{ margin: 0 auto 28px auto; padding: 14px 18px; text-align: left; font-size: 13px; line-height: 1.5;
+           background: {r['surface-alt']}; border: 1px solid {r['border']}; border-radius: 8px; color: {r['fg-secondary']}; }}
+.private b {{ color: {r['fg']}; font-size: 14px; }}
+</style>
+</head>
+<body>
+<div class="page">
+  <img src="/usr/share/kiwi/{logo}" alt="Kiwi OS">
+{banner}  <form action="https://html.duckduckgo.com/html/" method="get">
+    <input class="q" type="text" name="q" placeholder="{t['placeholder']}">
+    <input class="go" type="submit" value="{t['button']}">
+  </form>
+  <p>{t['hint']}</p>
+</div>
+</body>
+</html>
+"""
 
 
 # ----------------------------------------------------------- GRUB and splash
@@ -513,22 +625,35 @@ KIWIOS_PSPLASH_BAR_BG = {c(PAL['gray-800'])}
 
 
 def main():
+    global ACCENT
     print("Kiwi OS theme generator")
     check_contrast()
     th = os.path.join(OVL, "usr/share/themes")
-    write(os.path.join(th, "Kiwi/gtk-3.0/gtk.css"), gtk_css("light"))
-    write(os.path.join(th, "Kiwi/gtk-3.0/gtk-dark.css"), gtk_css("dark"))
+    for ACCENT in ACCENTS:
+        g = gtk_name(ACCENT)
+        write(os.path.join(th, g, "gtk-3.0/gtk.css"), gtk_css("light"))
+        write(os.path.join(th, g, "gtk-3.0/gtk-dark.css"), gtk_css("dark"))
+        for v in ("dark", "light"):
+            write(os.path.join(th, labwc_name(v, ACCENT), "openbox-3/themerc"), labwc_themerc(v))
+            d = os.path.join(OVL, "usr/share/kiwi/theme", accent_dir(v, ACCENT))
+            write(os.path.join(d, "waybar.css"), waybar_css(v))
+            write(os.path.join(d, "fuzzel.ini"), fuzzel_ini(v))
+    ACCENT = "blue"
     write(os.path.join(th, "Kiwi-HighContrast/gtk-3.0/gtk.css"), gtk_css("highcontrast"))
     write(os.path.join(th, "Kiwi-HighContrast/gtk-3.0/gtk-dark.css"), gtk_css("highcontrast"))
-    names = {"dark": "Kiwi-Dark", "light": "Kiwi-Light", "highcontrast": "Kiwi-HighContrast"}
+    write(os.path.join(th, "Kiwi-HighContrast/openbox-3/themerc"), labwc_themerc("highcontrast"))
+    hc = os.path.join(OVL, "usr/share/kiwi/theme/highcontrast")
+    write(os.path.join(hc, "waybar.css"), waybar_css("highcontrast"))
+    write(os.path.join(hc, "fuzzel.ini"), fuzzel_ini("highcontrast"))
     for v in VARIANTS:
-        write(os.path.join(th, names[v], "openbox-3/themerc"), labwc_themerc(v))
-        d = os.path.join(OVL, "usr/share/kiwi/theme", v)
-        write(os.path.join(d, "waybar.css"), waybar_css(v))
-        write(os.path.join(d, "foot.ini"), foot_ini(v))
-        write(os.path.join(d, "fuzzel.ini"), fuzzel_ini(v))
+        write(os.path.join(OVL, "usr/share/kiwi/theme", v, "foot.ini"), foot_ini(v))
     write(os.path.join(OVL, "usr/share/kiwi/theme/tokens.sh"), tokens_sh())
     write(os.path.join(OVL, "etc/xdg/waybar/config.jsonc"), waybar_config())
+    for v in ("dark", "light"):
+        for lang in ("en", "fr"):
+            sfx = "" if lang == "en" else "-fr"
+            write(os.path.join(OVL, f"usr/share/kiwi/start/{v}{sfx}.html"), start_page(v, False, lang))
+            write(os.path.join(OVL, f"usr/share/kiwi/start/private-{v}{sfx}.html"), start_page(v, True, lang))
     write(os.path.join(EXT, "package/kiwi-apps/src/lib/kiwi_tokens.py"), tokens_py())
     write(os.path.join(EXT, "board/kiwios/grub/themes/kiwi/theme.txt"), grub_theme())
     write(os.path.join(EXT, "board/kiwios/psplash-colors.mk"), psplash_mk())

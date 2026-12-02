@@ -1,8 +1,3 @@
 #!/bin/sh
-# Open or close the application launcher.
-if pidof fuzzel >/dev/null 2>&1; then
-	exec killall -q fuzzel
-fi
-# Note: fuzzel 1.15 crashes with an empty prompt in fuzzel.ini or with a
-# placeholder text, so the launcher uses a blank two-space prompt instead.
-exec fuzzel
+# Open or close the Start menu.
+exec kiwi-menu

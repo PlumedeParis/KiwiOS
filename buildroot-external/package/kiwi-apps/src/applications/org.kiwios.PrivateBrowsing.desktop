@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Private Browsing
+Name[fr]=Navigation privée
+Comment=Browse without keeping history or cookies
+Comment[fr]=Naviguer sans conserver l’historique ni les cookies
+Exec=kiwi-browser --private
+Icon=kiwi-browser-private
+Categories=Network;WebBrowser;
+Keywords=private;incognito;web;browser;
+Keywords[fr]=privé;navigation privée;web;navigateur;
+StartupNotify=false

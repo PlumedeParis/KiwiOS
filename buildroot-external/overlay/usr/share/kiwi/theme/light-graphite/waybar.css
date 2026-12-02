@@ -1,0 +1,58 @@
+/* Kiwi taskbar (light). Generated from design/tokens.json by scripts/gen-theme.py - do not edit. */
+* {
+  font-family: "Inter", "Kiwi Icons", sans-serif;
+  font-size: 13px;
+  font-feature-settings: "tnum";
+  min-height: 0;
+  border: none;
+  border-radius: 0;
+}
+window#waybar {
+  background: #F4F5F7;
+  color: #15181C;
+  border-top: 1px solid #D9DDE2;
+}
+tooltip { background: #FFFFFF; border: 1px solid #D9DDE2; border-radius: 6px; }
+tooltip label { color: #15181C; }
+
+.modules-left { margin-left: 6px; }
+.modules-right { margin-right: 6px; }
+
+/* Start button and pinned apps */
+#image {
+  padding: 0 9px;
+  margin: 5px 1px;
+  border-radius: 6px;
+  transition: background-color 120ms;
+}
+#image:hover { background: #E9EBEE; }
+#image.start { padding: 0 11px; margin-right: 6px; }
+#image.pin-settings { margin-right: 8px; }
+
+/* Open windows */
+#taskbar button {
+  padding: 0 10px;
+  margin: 5px 2px;
+  border-radius: 6px;
+  color: #454C55;
+  background: transparent;
+  box-shadow: inset 0 -2px transparent;
+  transition: background-color 120ms;
+}
+#taskbar button:hover { background: #E9EBEE; }
+#taskbar button.active { color: #15181C; background: #E9EBEE; box-shadow: inset 0 -2px #4B535D; }
+#taskbar button label { font-size: 12px; }
+
+/* Status area and clock */
+#custom-kbd, #custom-network, #custom-volume, #clock {
+  padding: 0 9px;
+  margin: 5px 1px;
+  border-radius: 6px;
+  color: #15181C;
+  transition: background-color 120ms;
+}
+#custom-kbd:hover, #custom-network:hover, #custom-volume:hover, #clock:hover { background: #E9EBEE; }
+#custom-network, #custom-volume { font-family: "Kiwi Icons", "Inter"; font-size: 15px; }
+#custom-kbd { font-size: 12px; font-weight: 600; color: #454C55; }
+#clock { font-size: 12px; padding: 0 12px; }
+#custom-network.disconnected, #custom-volume.muted { color: #5E6570; }

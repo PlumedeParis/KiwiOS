@@ -28,6 +28,8 @@ class Viewer(Gtk.ApplicationWindow):
         nav.add(icon_button("go-previous-symbolic", _("Previous") + " (←)", self.step, -1))
         nav.add(icon_button("go-next-symbolic", _("Next Image") + " (→)", self.step, 1))
         self.hb.pack_start(nav)
+        self.hb.pack_end(icon_button("preferences-desktop-wallpaper-symbolic", _("Set as Wallpaper"),
+                                     self.set_wallpaper))
         self.hb.pack_end(icon_button("object-rotate-right-symbolic", _("Rotate") + " (R)", self.rotate))
         zoom = Gtk.Box()
         zoom.get_style_context().add_class("linked")
@@ -165,6 +167,11 @@ class Viewer(Gtk.ApplicationWindow):
             fn(*args)
             return True
         return False
+
+    def set_wallpaper(self):
+        if self.images and 0 <= self.index < len(self.images):
+            import subprocess
+            subprocess.Popen(["kiwi-appearance", "set", "wallpaper", self.images[self.index]])
 
     def set_zoom_one(self):
         self.zoom = 1.0

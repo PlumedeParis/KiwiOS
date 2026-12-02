@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Screenshot
+Name[fr]=Capture d’écran
+Comment=Save a picture of the screen (Print Screen key)
+Comment[fr]=Enregistrer une image de l’écran (touche Impr. écran)
+Exec=kiwi-screenshot
+Icon=kiwi-screenshot
+Categories=Utility;Graphics;
+Keywords=screenshot;capture;print screen;
+Keywords[fr]=capture;écran;impression écran;
+StartupNotify=false
