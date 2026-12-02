@@ -1,6 +1,7 @@
 # Kiwi OS - top-level build entry point.
 #
-#   make iso        -> out/kiwios.iso  (full Buildroot build)
+#   make full       -> out/kiwios-full.iso  (Kiwi OS 2: Debian 13, installs to a hard disk; needs root, mmdebstrap)
+#   make iso        -> out/kiwios.iso  (Kiwi OS Lite: Buildroot live system)
 #   make qemu       -> boot out/kiwios.iso in QEMU (BIOS)
 #   make qemu-uefi  -> boot out/kiwios.iso in QEMU (UEFI/OVMF)
 #   make test       -> headless QEMU boot test (BIOS + UEFI, serial console)
@@ -26,12 +27,12 @@ BR_MAKE := $(MAKE) -C $(BR_DIR) O=$(BUILD_DIR) BR2_EXTERNAL=$(EXTERNAL)
 
 .PHONY: all iso deps buildroot config menuconfig linux-menuconfig \
         busybox-menuconfig savedefconfig qemu qemu-uefi test clean \
-        distclean help artwork theme
+        distclean help artwork theme full full-repack
 
 all: iso
 
 help:
-	@sed -n '2,10p' Makefile
+	@sed -n '2,12p' Makefile
 
 deps:
 	@$(TOP)/scripts/check-host-deps.sh
@@ -81,8 +82,16 @@ test:
 	$(TOP)/scripts/qemu-boot-test.sh $(OUT_DIR)/kiwios.iso uefi
 	$(TOP)/scripts/qemu-boot-test.sh $(OUT_DIR)/kiwios.iso bios 512
 
+# Kiwi OS 2 (Debian 13, installs to a hard disk): out/kiwios-full.iso
+full:
+	sudo $(TOP)/debian/build.sh all
+
+full-repack:
+	sudo $(TOP)/debian/build.sh repack
+
 clean:
 	rm -rf ./build ./out
+	sudo rm -rf ./build-debian
 
 distclean: clean
 	rm -rf ./buildroot
