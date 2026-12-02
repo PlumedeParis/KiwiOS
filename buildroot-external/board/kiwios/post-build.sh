@@ -51,12 +51,14 @@ for py in "$TARGET"/usr/lib/python3.*; do
 	find "$py" -type d -name tests -prune -exec rm -rf {} +
 done
 
-# DejaVu: keep Sans, Sans Bold, Sans Mono, Sans Mono Bold
+# DejaVu is only a fallback for glyphs Inter lacks: keep DejaVu Sans (+ Bold)
 if [ -d "$TARGET/usr/share/fonts/dejavu" ]; then
 	find "$TARGET/usr/share/fonts/dejavu" -name '*.ttf' \
-		! -name DejaVuSans.ttf ! -name DejaVuSans-Bold.ttf \
-		! -name DejaVuSansMono.ttf ! -name DejaVuSansMono-Bold.ttf -delete
+		! -name DejaVuSans.ttf ! -name DejaVuSans-Bold.ttf -delete
 fi
+
+# Services Kiwi OS does not need
+rm -f "$TARGET/etc/init.d/S50crond"
 rm -rf "$TARGET"/var/cache/fontconfig/*
 
 # Adwaita: drop the large bitmap sizes (scalable/symbolic + small sizes remain)

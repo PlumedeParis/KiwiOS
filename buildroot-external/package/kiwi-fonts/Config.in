@@ -1,0 +1,10 @@
+config BR2_PACKAGE_KIWI_FONTS
+	bool "kiwi-fonts"
+	select BR2_PACKAGE_FONTCONFIG
+	help
+	  The Kiwi OS typefaces: Inter (user interface) and JetBrains
+	  Mono (terminal and editor). Both under the SIL Open Font
+	  License 1.1.
+
+	  https://rsms.me/inter/
+	  https://www.jetbrains.com/lp/mono/

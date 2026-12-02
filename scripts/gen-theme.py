@@ -407,7 +407,12 @@ def tokens_py():
 
 # ----------------------------------------------------------- GRUB and splash
 def grub_theme():
+    import re
     r = roles("dark")
+    svg = open(os.path.join(ROOT, "artwork/logo/kiwi-lockup-light.svg")).read()
+    ratio = float(re.search(r'width="([0-9.]+)" height="100"', svg).group(1)) / 100
+    logo_h = 44                       # matches gen-artwork.py (logo.png height)
+    logo_w = round(ratio * logo_h)
     return f"""# Kiwi OS GRUB theme. {GENERATED}
 title-text: ""
 desktop-image: "background.png"
@@ -419,6 +424,12 @@ terminal-top: "10%"
 terminal-width: "80%"
 terminal-height: "80%"
 terminal-box: "terminal_*.png"
+
++ image {{
+	left = 50%-{logo_w // 2}
+	top = 46%-{logo_h + 56}
+	file = "logo.png"
+}}
 
 + boot_menu {{
 	left = 50%-260

@@ -1,0 +1,25 @@
+#!/bin/sh
+#
+# Kiwi OS: start all init scripts in /etc/init.d in numerical order.
+# With "quiet" on the kernel command line, their messages go to
+# /run/kiwi-boot.log instead of the screen, and the boot splash shows
+# progress. Without "quiet" (Start and show boot messages), output is shown.
+#
+QUIET=
+grep -qw quiet /proc/cmdline && QUIET=1
+LOG=/run/kiwi-boot.log
+
+set -- /etc/init.d/S??*
+total=$#
+n=0
+for i in "$@"; do
+	n=$((n + 1))
+	[ -f "$i" ] || continue
+	if [ -n "$QUIET" ]; then
+		"$i" start >>"$LOG" 2>&1 </dev/null
+	else
+		"$i" start
+	fi
+	[ -e /run/psplash_fifo ] && TMPDIR=/run psplash-write "PROGRESS $((n * 100 / total))" 2>/dev/null
+done
+exit 0

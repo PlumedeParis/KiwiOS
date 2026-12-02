@@ -1,14 +1,17 @@
 include $(sort $(wildcard $(BR2_EXTERNAL_KIWIOS_PATH)/package/*/*.mk))
 
-# Kiwi OS boot splash colours (dark gray background, kiwi-green bar).
-define KIWIOS_PSPLASH_COLORS
-	$(SED) 's/^#define PSPLASH_BACKGROUND_COLOR .*/#define PSPLASH_BACKGROUND_COLOR 0x1b,0x1d,0x1e/' \
-		-e 's/^#define PSPLASH_TEXT_COLOR .*/#define PSPLASH_TEXT_COLOR 0x8a,0x90,0x96/' \
-		-e 's/^#define PSPLASH_BAR_COLOR .*/#define PSPLASH_BAR_COLOR 0x8e,0xe0,0x00/' \
-		-e 's/^#define PSPLASH_BAR_BACKGROUND_COLOR .*/#define PSPLASH_BAR_BACKGROUND_COLOR 0x2b,0x2e,0x30/' \
+# Kiwi OS boot splash: colours from design/tokens.json (psplash-colors.mk)
+# and a thin progress line (bar frame image in the background colour).
+include $(BR2_EXTERNAL_KIWIOS_PATH)/board/kiwios/psplash-colors.mk
+define KIWIOS_PSPLASH_THEME
+	$(SED) 's/^#define PSPLASH_BACKGROUND_COLOR .*/#define PSPLASH_BACKGROUND_COLOR $(KIWIOS_PSPLASH_BG)/' \
+		-e 's/^#define PSPLASH_TEXT_COLOR .*/#define PSPLASH_TEXT_COLOR $(KIWIOS_PSPLASH_TEXT)/' \
+		-e 's/^#define PSPLASH_BAR_COLOR .*/#define PSPLASH_BAR_COLOR $(KIWIOS_PSPLASH_BAR)/' \
+		-e 's/^#define PSPLASH_BAR_BACKGROUND_COLOR .*/#define PSPLASH_BAR_BACKGROUND_COLOR $(KIWIOS_PSPLASH_BAR_BG)/' \
 		$(@D)/psplash-colors.h
+	cp $(BR2_EXTERNAL_KIWIOS_PATH)/board/kiwios/splash-bar.png $(@D)/base-images/psplash-bar.png
 endef
-PSPLASH_POST_PATCH_HOOKS += KIWIOS_PSPLASH_COLORS
+PSPLASH_POST_PATCH_HOOKS += KIWIOS_PSPLASH_THEME
 
 # NetSurf's GTK resources embed an XPM icon (glib-compile-resources
 # to-pixdata), so the *host* gdk-pixbuf needs its XPM ("others") loaders.
