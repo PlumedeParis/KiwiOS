@@ -125,8 +125,14 @@ class Monitor(Gtk.ApplicationWindow):
         bottom.pack_end(kill, False, False, 0)
         box.pack_start(bottom, False, False, 0)
 
+        self.kill_button = kill
         self.tick()
         GLib.timeout_add_seconds(2, self.tick)
+
+    def after_show(self):
+        # Do not start with the process list focused: GTK would select a row.
+        self.set_focus(None)
+        self.tree.get_selection().unselect_all()
 
     def tick(self):
         total, idle = read_cpu()

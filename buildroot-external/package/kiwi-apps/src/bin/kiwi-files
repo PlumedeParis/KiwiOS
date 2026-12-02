@@ -88,6 +88,10 @@ class Files(Gtk.ApplicationWindow):
         start = files[0] if files and os.path.isdir(files[0]) else GLib.get_home_dir()
         self.navigate(start, record=False)
 
+    def after_show(self):
+        # a Gtk.Stack ignores hidden children: refresh once everything is shown
+        self.refresh()
+
     # ------------------------------------------------------------------ places
     def build_places(self):
         lb = Gtk.ListBox()

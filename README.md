@@ -1,187 +1,160 @@
 <p align="center">
-  <img src="artwork/kiwi-logo.svg" width="128" alt="Kiwi OS logo">
+  <img src="artwork/logo/kiwi-lockup-dark.svg#gh-light-mode-only" height="56" alt="Kiwi OS">
+  <img src="artwork/logo/kiwi-lockup-light.svg#gh-dark-mode-only" height="56" alt="Kiwi OS">
 </p>
 
-<h1 align="center">Kiwi OS</h1>
+<p align="center">A small, fast Linux desktop that runs from memory.</p>
 
-<p align="center"><b>A tiny, fast, friendly Linux live desktop — small · fast · fresh</b></p>
+Kiwi OS is a lightweight live operating system built with
+[Buildroot](https://buildroot.org): Linux 6.18, glibc, BusyBox and a quiet
+Wayland desktop. It boots from a single ~80 MB ISO on BIOS or UEFI, copies
+itself into memory and is ready in a few seconds. It is designed to run well in
+VirtualBox and QEMU, even with 512 MB of RAM.
 
-Kiwi OS is a very lightweight Linux distribution built from scratch with
-[Buildroot](https://buildroot.org): the Linux kernel, glibc, BusyBox and a
-minimal Wayland desktop (labwc + Waybar), packed into a hybrid BIOS/UEFI
-live ISO. It boots in seconds, runs completely from RAM and is designed to work
-great in **VirtualBox** and **QEMU**.
+![Kiwi OS desktop](docs/screenshots/desktop.png)
+
+## At a glance
 
 | | |
 |---|---|
-| **ISO size** | ~72 MB (target < 300 MB) |
-| **RAM** | runs with 512 MB, 1 GB recommended |
-| **Boot** | GRUB (BIOS + UEFI) → desktop in a few seconds |
-| **Base** | Buildroot 2026.02 LTS · Linux 6.18 LTS · glibc · BusyBox init |
-| **Desktop** | Wayland: labwc (window manager) · Waybar (panel) · fuzzel (launcher) |
-| **Theme** | dark gray with kiwi-green accents (`#8EE000`) |
+| **Download size** | 79 MB ISO (hybrid BIOS/UEFI) |
+| **Memory** | 512 MB minimum, 1 GB recommended; ~140 MB in use on an idle desktop |
+| **Base** | Buildroot 2026.02 LTS, Linux 6.18 LTS, glibc, BusyBox init |
+| **Desktop** | Wayland: labwc window manager, Waybar panel, fuzzel launcher |
+| **Look** | Inter typeface, neutral grays with one blue accent; Dark, Light and High contrast |
+| **Languages** | English and French |
 
 ## Screenshots
 
-![Kiwi OS desktop](docs/screenshots/desktop-welcome.png)
-
 | | |
 |---|---|
-| <img src="docs/screenshots/grub-menu.png" width="420" alt="Boot menu (BIOS & UEFI)"><br>Boot menu (BIOS & UEFI) | <img src="docs/screenshots/launcher.png" width="420" alt="App launcher (Super key)"><br>App launcher (Super key) |
-| <img src="docs/screenshots/terminal-kiwi-info.png" width="420" alt="Terminal with kiwi-info"><br>Terminal with kiwi-info | <img src="docs/screenshots/files.png" width="420" alt="Files"><br>Files |
-| <img src="docs/screenshots/text-editor.png" width="420" alt="Text Editor"><br>Text Editor | <img src="docs/screenshots/image-viewer.png" width="420" alt="Image Viewer"><br>Image Viewer |
-| <img src="docs/screenshots/calculator.png" width="420" alt="Calculator"><br>Calculator | <img src="docs/screenshots/system-monitor.png" width="420" alt="System Monitor"><br>System Monitor |
-| <img src="docs/screenshots/settings-keyboard.png" width="420" alt="Settings: keyboard layout"><br>Settings: keyboard layout | <img src="docs/screenshots/web-browser.png" width="420" alt="Web browser (NetSurf)"><br>Web browser (NetSurf) |
-| <img src="docs/screenshots/power-menu.png" width="420" alt="Power menu"><br>Power menu |
+| ![Boot menu](docs/screenshots/boot-menu.png) Boot menu | ![Boot splash](docs/screenshots/boot-splash.png) Boot splash |
+| ![First run: welcome](docs/screenshots/firstrun-welcome.png) First run: language | ![First run: keyboard](docs/screenshots/firstrun-keyboard.png) First run: keyboard |
+| ![First run: network](docs/screenshots/firstrun-network.png) First run: network | ![First run: done](docs/screenshots/firstrun-done.png) First run: done |
+| ![Login screen](docs/screenshots/login.png) Login screen | ![Lock screen](docs/screenshots/lock.png) Lock screen |
+| ![Launcher](docs/screenshots/launcher.png) Application launcher | ![Terminal](docs/screenshots/terminal.png) Terminal with `kiwi-info` |
+| ![Files](docs/screenshots/files.png) Files | ![Text Editor](docs/screenshots/text-editor.png) Text Editor |
+| ![Image Viewer](docs/screenshots/image-viewer.png) Image Viewer | ![Calculator](docs/screenshots/calculator.png) Calculator |
+| ![System Monitor](docs/screenshots/system-monitor.png) System Monitor | ![Web Browser](docs/screenshots/web-browser.png) Web Browser |
+| ![Settings: Appearance](docs/screenshots/settings-appearance.png) Settings: Appearance | ![Settings: Sound](docs/screenshots/settings-sound.png) Settings: Sound |
+| ![Light style](docs/screenshots/style-light.png) Light style | ![High contrast](docs/screenshots/style-highcontrast.png) High contrast |
 
-_Kiwi OS 1.0.0 running in QEMU (1280×800)._
+All screenshots are taken automatically in QEMU from the release ISO.
 
-## Features
+## What's included
 
-- **Live mode from RAM**: the compressed system is copied to RAM at boot (when
-  there is enough memory); nothing is written to your disk.
-- **Boot menu**: English / Français (AZERTY), load-to-RAM, low-memory mode,
-  safe graphics, text console, UEFI firmware settings.
-- **Desktop**: labwc stacking window manager, bottom panel with app launcher,
-  task bar, network, CPU, memory, keyboard layout and clock; automatic login.
-- **Apps**
-  | App | Program |
-  |---|---|
-  | Terminal | `foot` |
-  | File manager | Kiwi Files (`kiwi-files`) |
-  | Text editor | Kiwi Text Editor (`kiwi-edit`) |
-  | Web browser | NetSurf (`netsurf-gtk3`) |
-  | Image viewer | Kiwi Image Viewer (`kiwi-view`) |
-  | Calculator | Kiwi Calculator (`kiwi-calc`) |
-  | System monitor | Kiwi System Monitor (`kiwi-monitor`), `htop` |
-  | Settings | Kiwi Settings (`kiwi-settings`): keyboard layout (incl. French AZERTY), language, display |
-  | Welcome | tips on first start (`kiwi-welcome`) |
-- **Command line**: `kiwi-info` (version, RAM, disk + an ASCII kiwi),
-  `kiwi-extras` (install optional tools such as `jq`, `micro`, `ncdu`),
-  `ping`, `curl`, `wget`, `nano`, `htop`, `sudo`.
-- **Networking**: DHCP on every wired interface out of the box (VirtualBox NAT,
-  QEMU user networking).
-- **VirtualBox integration**: VMSVGA graphics (vmwgfx), mouse integration,
-  automatic screen resize with the VM window, shared clipboard (VirtualBox
-  Guest Additions 7.2 tools, Wayland-aware).
+- **Live system in memory.** The compressed system is copied to RAM at boot
+  when there is room; nothing is written to your disk.
+- **Desktop.** Top panel with Applications, open windows, clock, keyboard
+  layout, network, volume and power. Super opens the launcher, Super+L locks.
+- **Apps.** Terminal (foot), Files, Text Editor, Web Browser (NetSurf), Image
+  Viewer, Calculator, System Monitor and Settings.
+- **First run.** Four short screens: language, keyboard layout, network, done.
+- **Login and lock screens**, with the password checked against the system.
+- **Settings.** Appearance (style and wallpaper), keyboard layout (including
+  French AZERTY), language, network status, sound and display.
+- **Sound.** Volume control in the panel and a few quiet system sounds you can
+  turn off in Settings.
+- **Accessibility.** WCAG AA contrast throughout, a High contrast style and a
+  "Start with high contrast" boot option.
+- **Command line.** `kiwi-info`, `kiwi-extras` (optional tools such as `jq`,
+  `micro`, `ncdu`), `curl`, `wget`, `ping`, `nano`, `htop`, `sudo`.
+- **VirtualBox integration.** VMSVGA graphics, mouse integration, automatic
+  screen resize and shared clipboard.
 
-## Download
+## Run in VirtualBox
 
-1. Go to the [**Releases**](../../releases) page of this repository.
-2. Download `kiwios-<version>-x86_64.iso` (and optionally the `.sha256` file).
-3. Optional – verify the download:
-   ```sh
-   sha256sum -c kiwios-<version>-x86_64.iso.sha256
-   ```
+1. Download `kiwios-<version>-x86_64.iso` from the
+   [Releases](../../releases) page.
+2. In VirtualBox, click **New**:
+   - Name `Kiwi OS`, select the ISO image, Type **Linux**, Version
+     **Other Linux (64-bit)**, and tick **Skip Unattended Installation**.
+   - Memory **1024 MB** (512 MB works), 1–2 processors. *Enable EFI* is optional.
+   - **Do not add a virtual hard disk.**
+3. Open **Settings**:
+   - Display: Graphics Controller **VMSVGA**, 3D acceleration off.
+   - Network: **NAT**.
+   - Optional: General → Advanced → Shared Clipboard **Bidirectional**.
+4. Click **Start** and press Enter at the boot menu. Choose *Démarrer Kiwi OS
+   en français* for French and an AZERTY keyboard.
 
-Every pull request and manual workflow run also produces the ISO as a
-workflow artifact (Actions tab → run → *Artifacts*).
+The live session logs in automatically. The password for user `kiwi` is
+`kiwi` (used by the login and lock screens). If the screen stays black, choose
+*Advanced options → Start with safe graphics*. More in
+[docs/VIRTUALBOX.md](docs/VIRTUALBOX.md).
 
-## Run in VirtualBox (step by step)
-
-Tested with VirtualBox 7.x.
-
-1. **New VM**: click **New**.
-   - Name: `Kiwi OS`
-   - ISO Image: select the downloaded `kiwios-<version>-x86_64.iso`
-   - Type: **Linux** — Version: **Other Linux (64-bit)**
-   - Tick **Skip Unattended Installation** if it is offered.
-2. **Hardware**: Base memory **1024 MB** (512 MB works too), Processors **1–2**.
-   _Enable EFI_ is **optional** — Kiwi OS boots with BIOS and with EFI.
-3. **Hard disk**: choose **Do Not Add a Virtual Hard Disk** (Kiwi OS is a live system).
-4. Click **Finish**, then open **Settings**:
-   - **Display → Screen**: Graphics Controller **VMSVGA**, Video Memory **32 MB or more**.
-     Leave *Enable 3D Acceleration* off.
-   - **Network → Adapter 1**: Attached to **NAT** (default).
-   - **General → Advanced**: Shared Clipboard **Bidirectional** (optional).
-5. **Start** the VM. Press **Enter** at the Kiwi boot menu (or wait 4 s);
-   choose the *Français* entry for a French AZERTY keyboard.
-6. The desktop starts automatically. Resize the VM window: the screen follows.
-
-Troubleshooting: if the screen stays black, choose
-*Advanced options → Safe graphics*. See [docs/VIRTUALBOX.md](docs/VIRTUALBOX.md).
-
-### Run in QEMU
+### QEMU
 
 ```sh
 qemu-system-x86_64 -enable-kvm -m 1024 -cdrom kiwios-<version>-x86_64.iso \
-  -device virtio-vga -display gtk -nic user,model=virtio-net-pci
-# UEFI: add  -bios /usr/share/ovmf/OVMF.fd
+  -device virtio-vga -display gtk -nic user,model=virtio-net-pci \
+  -device intel-hda -device hda-duplex
+# UEFI: add -bios /usr/share/ovmf/OVMF.fd
 ```
 
-Or from a build tree: `make qemu` / `make qemu-uefi`.
+### USB stick
 
-### Write to a USB stick
+The ISO is hybrid and can be written directly (this erases the stick):
+`sudo dd if=kiwios-<version>-x86_64.iso of=/dev/sdX bs=4M status=progress conv=fsync`
 
-The ISO is hybrid, so it can be written directly (this erases the stick):
-`sudo dd if=kiwios-<version>-x86_64.iso of=/dev/sdX bs=4M status=progress conv=fsync`.
+## Build from source
 
-## Build it yourself
-
-You need a Linux machine (Debian/Ubuntu shown), ~30 GB of free disk and 1–3 hours
-for the first build (later builds reuse the download cache and ccache).
+Requirements: a Linux host (Debian or Ubuntu shown), about 30 GB of free disk
+space and 1–3 hours for the first build.
 
 ```sh
 sudo apt-get install -y build-essential bc cpio rsync unzip file wget git python3 \
      grub-common grub-pc-bin grub-efi-amd64-bin xorriso mtools \
-     qemu-system-x86 ovmf          # QEMU/OVMF only for testing
-git clone https://github.com/PlumedeParis/KiwiOS.git
-cd KiwiOS
-make iso          # -> out/kiwios.iso (+ .sha256)
-make test         # optional: headless QEMU boot tests (BIOS, UEFI, 512 MB)
-make qemu         # optional: try it in a QEMU window
+     qemu-system-x86 ovmf                      # QEMU and OVMF only for testing
+git clone https://github.com/PlumedeParis/KiwiOS.git && cd KiwiOS
+make iso      # builds out/kiwios.iso and out/kiwios.iso.sha256
+make test     # headless boot tests in QEMU (BIOS, UEFI, 512 MB)
+make qemu     # try it in a QEMU window
 ```
 
-`make iso` fetches the pinned Buildroot release into `./buildroot`, builds in
-`./build` and caches downloads in `./dl`. Other useful targets:
-`make menuconfig`, `make linux-menuconfig`, `make savedefconfig`,
-`make br-<pkg>-rebuild`, `make artwork` (re-render the PNGs from the SVGs),
-`make clean`.
+| Target | Purpose |
+|---|---|
+| `make theme` | Regenerate theme files from `design/tokens.json` (checks WCAG contrast) |
+| `make artwork` | Regenerate logo, wallpapers, icons and sounds (needs `rsvg-convert`, ImageMagick, numpy, fonttools) |
+| `make menuconfig`, `make linux-menuconfig` | Change packages or the kernel; `make savedefconfig` to keep the result |
+| `make br-<package>-rebuild` | Rebuild one Buildroot package |
+| `make clean` | Remove the build output |
 
-### Releases (CI)
+### Continuous integration and releases
 
-`.github/workflows/build.yml` builds the ISO on every pull request, on manual
-dispatch and on every `v*` tag, boots it headless in QEMU (BIOS, UEFI and
-512 MB) and fails if the serial console does not report
-`KIWIOS-BOOT-OK`, `KIWIOS-NET-OK` and `KIWIOS-DESKTOP-OK`.
-On a tag the ISO is attached to a GitHub Release:
+`.github/workflows/build.yml` builds the ISO on pull requests, manual runs and
+`v*` tags. It checks that the theme files match the tokens, boots the ISO in
+QEMU (BIOS, UEFI and 512 MB) and fails unless boot, network and desktop all
+come up. On a tag, the ISO and its checksum are published as a GitHub Release.
+The ISO itself is never committed to the repository.
 
-```sh
-git tag v1.0.0
-git push origin v1.0.0
-```
+## Design
 
-The ISO is never committed to git (GitHub's 100 MB file limit) — it only
-lives in Releases and workflow artifacts.
+The look is defined once in [`design/tokens.json`](design/tokens.json) and
+documented in [`docs/DESIGN.md`](docs/DESIGN.md): colours, typography,
+spacing, radii, logo usage and writing style.
 
 ## Repository layout
 
 ```
-Makefile                    one-command build: make iso
-VERSION                     Kiwi OS version
-buildroot-external/         Buildroot BR2_EXTERNAL tree
-  configs/kiwios_defconfig  the system configuration
-  board/kiwios/             kernel fragment, initramfs, GRUB menu/theme, post-build/post-image
-  overlay/                  files copied into the root filesystem (init scripts, session, configs)
-  package/                  custom packages: labwc, waybar, fuzzel, gtk-layer-shell, libsfdo,
-                            vbox-guest-utils, kiwi-apps (Python/GTK3 apps)
-artwork/                    SVG sources: logo, wallpaper, splash, GRUB background, icons
-scripts/                    fetch Buildroot, check deps, render artwork, QEMU run/test
-docs/                       plan, architecture, VirtualBox notes
-.github/workflows/          CI build + boot test + release
+Makefile                    make iso, make test, make theme, make artwork
+VERSION, CHANGELOG.md       release version and history
+design/tokens.json          design tokens (single source of truth)
+artwork/                    logo, icons and wallpaper previews (generated)
+buildroot-external/         Buildroot external tree
+  configs/kiwios_defconfig  system configuration
+  board/kiwios/             kernel fragment, initramfs, GRUB menu and theme, build scripts
+  overlay/                  files added to the system (session, themes, scripts, sounds, wallpapers)
+  package/                  custom packages (labwc, waybar, fuzzel, fonts, apps, lock screen, ...)
+scripts/                    theme and artwork generators, QEMU run and boot test
+docs/                       design system, architecture, VirtualBox notes, screenshots
+CREDITS.md                  fonts, icons and asset licences
 ```
 
-More details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) ·
-[docs/PLAN.md](docs/PLAN.md) · [docs/VIRTUALBOX.md](docs/VIRTUALBOX.md)
-
-## Default account
-
-The desktop logs in automatically as user **kiwi** (password `kiwi`, which has
-password-less `sudo`). `root` has no password on the console. This is a live
-system: everything you change is lost at reboot.
+See also [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## License
 
-Kiwi OS build scripts, apps and artwork: MIT (see [LICENSE](LICENSE)).
-The ISO contains third-party software under its own licenses (GPL, LGPL, MIT, …);
-Buildroot can produce the full list with `make br-legal-info`.
+Kiwi OS scripts, apps, themes and artwork: MIT (see [LICENSE](LICENSE)).
+Wallpapers and sounds: CC0. Third-party software and fonts keep their own
+licences; see [CREDITS.md](CREDITS.md) and `make br-legal-info`.
