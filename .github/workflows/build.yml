@@ -52,6 +52,12 @@ jobs:
           sudo udevadm trigger --name-match=kvm || true
           ls -l /dev/kvm || echo "no KVM: the boot test will use TCG"
 
+      - name: Check generated theme files are up to date
+        run: |
+          python3 scripts/gen-theme.py
+          git diff --exit-code -- buildroot-external design || {
+            echo "::error::Theme files are out of date: run 'make theme' and commit the result."; exit 1; }
+
       - name: Set version
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then

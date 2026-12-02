@@ -1,0 +1,4 @@
+# Locally computed (Buildroot-generated git archive)
+sha256  28a68bb5c3ef59d956de859b00434a726a31b6fad18da998698355d2e16dfdc1  gtk-layer-shell-v0.10.1-git4.tar.gz
+sha256  e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118  LICENSE_LGPL.txt
+sha256  c85cc35ea043aeb87b617585b2001fbf7f43cd4bf3c92f6f0fa1b6aca473cfae  LICENSE_MIT.txt

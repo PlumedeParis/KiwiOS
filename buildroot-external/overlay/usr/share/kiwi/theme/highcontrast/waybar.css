@@ -16,7 +16,7 @@ tooltip { background: #000000; border: 1px solid #FFFFFF; border-radius: 6px; }
 tooltip label { color: #FFFFFF; }
 
 .modules-left, .modules-right { margin: 0 6px; }
-#custom-apps, #taskbar button, #clock, #custom-kbd, #network, #custom-volume, #custom-power {
+#custom-apps, #taskbar button, #clock, #custom-kbd, #custom-network, #custom-volume, #custom-power {
   padding: 0 10px;
   margin: 3px 1px;
   border-radius: 6px;
@@ -25,9 +25,9 @@ tooltip label { color: #FFFFFF; }
   transition: background-color 120ms;
 }
 #custom-apps { font-weight: 600; }
-#network, #custom-volume, #custom-power { font-family: "Kiwi Icons", "Inter"; font-size: 15px; }
+#custom-network, #custom-volume, #custom-power { font-family: "Kiwi Icons", "Inter"; font-size: 15px; }
 #custom-apps:hover, #taskbar button:hover, #clock:hover, #custom-kbd:hover,
-#network:hover, #custom-volume:hover, #custom-power:hover { background: #22272D; }
+#custom-network:hover, #custom-volume:hover, #custom-power:hover { background: #22272D; }
 
 #taskbar button { color: #FFFFFF; padding: 0 10px; }
 #taskbar button.active { color: #FFFFFF; background: #0F1114; box-shadow: inset 0 -2px #8FB0FF; }
@@ -35,5 +35,5 @@ tooltip label { color: #FFFFFF; }
 
 #clock { font-weight: 600; }
 #custom-kbd { font-size: 12px; font-weight: 600; color: #FFFFFF; }
-#network.disconnected { color: #C9CED4; }
+#custom-network.disconnected { color: #C9CED4; }
 #custom-volume.muted { color: #C9CED4; }

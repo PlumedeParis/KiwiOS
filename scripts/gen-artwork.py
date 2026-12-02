@@ -527,7 +527,7 @@ def make_boot_images():
         if f.endswith(".png"):
             os.unlink(os.path.join(g, f))
     svg_to_png(os.path.join(logo, "kiwi-lockup-light.svg"), os.path.join(g, "logo.png"), h=44)
-    run("convert", "-size", "8x8", f"xc:{C('gray-800')}", os.path.join(g, "select_c.png"))
+    run("convert", "-size", "8x8", f"xc:{C('gray-700')}", os.path.join(g, "select_c.png"))
     run("convert", "-size", "8x8", f"xc:{C('gray-900')}", os.path.join(g, "terminal_c.png"))
     # system logo PNGs (about pages, greeter)
     k = os.path.join(OVL, "usr/share/kiwi")

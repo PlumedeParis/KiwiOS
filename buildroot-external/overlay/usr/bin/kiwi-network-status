@@ -1,0 +1,11 @@
+#!/bin/sh
+# Network status for the panel (Waybar custom module, JSON output).
+[ -r /usr/share/kiwi/theme/icons.sh ] && . /usr/share/kiwi/theme/icons.sh
+ip4=$(ip -4 -o addr show scope global 2>/dev/null | awk '{print $2, $4; exit}')
+if [ -n "$ip4" ]; then
+	dev=${ip4%% *}; addr=${ip4#* }; addr=${addr%/*}
+	case "$dev" in wl*) icon="$KIWI_ICON_WIFI" ;; *) icon="$KIWI_ICON_ETHERNET_PORT" ;; esac
+	printf '{"text": "%s", "tooltip": "%s  %s", "class": "connected"}\n' "$icon" "$dev" "$addr"
+else
+	printf '{"text": "%s", "tooltip": "%s", "class": "disconnected"}\n' "$KIWI_ICON_UNPLUG" "$(kiwi-l10n Offline)"
+fi

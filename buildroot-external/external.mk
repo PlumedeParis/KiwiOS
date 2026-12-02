@@ -21,3 +21,20 @@ HOST_GDK_PIXBUF_CONF_OPTS += -Dothers=enabled
 # default; it requires libxml2, so make sure libxml2 is built first.
 LIBXKBCOMMON_CONF_OPTS := $(filter-out -Denable-xkbregistry=false,$(LIBXKBCOMMON_CONF_OPTS)) -Denable-xkbregistry=true
 $(LIBXKBCOMMON_TARGET_CONFIGURE): | libxml2
+
+# The Kiwi apps draw with cairo (wallpaper backdrop, graphs, avatar), which
+# needs PyGObject's cairo integration. Buildroot disables it; enable it and
+# build pycairo first. PyGObject finds pycairo through pkg-config, so put
+# py3cairo.h and a py3cairo.pc into staging after pycairo is installed.
+PYTHON_GOBJECT_CONF_OPTS := $(filter-out -Dpycairo=disabled,$(PYTHON_GOBJECT_CONF_OPTS)) -Dpycairo=enabled
+$(PYTHON_GOBJECT_TARGET_CONFIGURE): | python-pycairo
+
+define KIWIOS_PYCAIRO_STAGING
+	$(INSTALL) -D -m 0644 \
+		$(TARGET_DIR)/usr/lib/python$(PYTHON3_VERSION_MAJOR)/site-packages/cairo/include/py3cairo.h \
+		$(STAGING_DIR)/usr/include/pycairo/py3cairo.h
+	$(INSTALL) -D -m 0644 $(BR2_EXTERNAL_KIWIOS_PATH)/board/kiwios/py3cairo.pc.in \
+		$(STAGING_DIR)/usr/lib/pkgconfig/py3cairo.pc
+	$(SED) 's/@VERSION@/$(PYTHON_PYCAIRO_VERSION)/' $(STAGING_DIR)/usr/lib/pkgconfig/py3cairo.pc
+endef
+PYTHON_PYCAIRO_POST_INSTALL_TARGET_HOOKS += KIWIOS_PYCAIRO_STAGING

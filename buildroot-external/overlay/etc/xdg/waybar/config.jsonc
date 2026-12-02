@@ -13,7 +13,7 @@
   ],
   "modules-right": [
     "custom/kbd",
-    "network",
+    "custom/network",
     "custom/volume",
     "custom/power"
   ],
@@ -51,15 +51,11 @@
     "tooltip": false,
     "on-click": "kiwi-settings --page keyboard"
   },
-  "network": {
-    "format-ethernet": "󰀃",
-    "format-wifi": "󰀁",
-    "format-linked": "󰀃",
-    "format-disconnected": "󰀄",
-    "tooltip-format-ethernet": "{ifname}  {ipaddr}",
-    "tooltip-format-wifi": "{essid}  {ipaddr}",
-    "tooltip-format-disconnected": "Offline",
+  "custom/network": {
+    "exec": "kiwi-network-status",
+    "return-type": "json",
     "interval": 5,
+    "format": "{}",
     "on-click": "kiwi-settings --page network"
   },
   "custom/volume": {

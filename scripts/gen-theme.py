@@ -307,7 +307,7 @@ tooltip {{ background: {r['elevated']}; border: 1px solid {r['border']}; border-
 tooltip label {{ color: {r['fg']}; }}
 
 .modules-left, .modules-right {{ margin: 0 6px; }}
-#custom-apps, #taskbar button, #clock, #custom-kbd, #network, #custom-volume, #custom-power {{
+#custom-apps, #taskbar button, #clock, #custom-kbd, #custom-network, #custom-volume, #custom-power {{
   padding: 0 10px;
   margin: 3px 1px;
   border-radius: {RADIUS['md']}px;
@@ -316,9 +316,9 @@ tooltip label {{ color: {r['fg']}; }}
   transition: background-color {MOTION['fast-ms']}ms;
 }}
 #custom-apps {{ font-weight: 600; }}
-#network, #custom-volume, #custom-power {{ font-family: "Kiwi Icons", "{TYPE['ui']}"; font-size: 15px; }}
+#custom-network, #custom-volume, #custom-power {{ font-family: "Kiwi Icons", "{TYPE['ui']}"; font-size: 15px; }}
 #custom-apps:hover, #taskbar button:hover, #clock:hover, #custom-kbd:hover,
-#network:hover, #custom-volume:hover, #custom-power:hover {{ background: {r['hover']}; }}
+#custom-network:hover, #custom-volume:hover, #custom-power:hover {{ background: {r['hover']}; }}
 
 #taskbar button {{ color: {r['fg-secondary']}; padding: 0 10px; }}
 #taskbar button.active {{ color: {r['panel-fg']}; background: {r['surface-alt']}; box-shadow: inset 0 -2px {r['accent']}; }}
@@ -326,7 +326,7 @@ tooltip label {{ color: {r['fg']}; }}
 
 #clock {{ font-weight: 600; }}
 #custom-kbd {{ font-size: 12px; font-weight: 600; color: {r['fg-secondary']}; }}
-#network.disconnected {{ color: {r['fg-muted']}; }}
+#custom-network.disconnected {{ color: {r['fg-muted']}; }}
 #custom-volume.muted {{ color: {r['fg-muted']}; }}
 """
 
@@ -343,7 +343,7 @@ def waybar_config():
         "layer": "top", "position": "top", "height": T["panel"]["height"], "spacing": 0,
         "modules-left": ["custom/apps", "wlr/taskbar"],
         "modules-center": ["clock"],
-        "modules-right": ["custom/kbd", "network", "custom/volume", "custom/power"],
+        "modules-right": ["custom/kbd", "custom/network", "custom/volume", "custom/power"],
         "custom/apps": {"format": f"{i['layout_grid']}  {{}}", "exec": "kiwi-l10n Applications",
                         "interval": "once", "tooltip": False, "on-click": "kiwi-launcher"},
         "wlr/taskbar": {"format": "{icon} {title:.28}", "icon-size": 16, "icon-theme": "Adwaita",
@@ -353,11 +353,8 @@ def waybar_config():
                   "calendar": {"mode": "month", "format": {"today": "<b><u>{}</u></b>"}}},
         "custom/kbd": {"exec": "kiwi-kbd-indicator", "interval": "once", "signal": 9,
                        "format": "{}", "tooltip": False, "on-click": "kiwi-settings --page keyboard"},
-        "network": {"format-ethernet": i["ethernet_port"], "format-wifi": i["wifi"],
-                    "format-linked": i["ethernet_port"], "format-disconnected": i["unplug"],
-                    "tooltip-format-ethernet": "{ifname}  {ipaddr}", "tooltip-format-wifi": "{essid}  {ipaddr}",
-                    "tooltip-format-disconnected": "Offline", "interval": 5,
-                    "on-click": "kiwi-settings --page network"},
+        "custom/network": {"exec": "kiwi-network-status", "return-type": "json", "interval": 5,
+                           "format": "{}", "on-click": "kiwi-settings --page network"},
         "custom/volume": {"exec": "kiwi-volume status", "return-type": "json", "interval": 30, "signal": 8,
                           "format": "{}", "on-click": "kiwi-volume mute", "on-scroll-up": "kiwi-volume up",
                           "on-scroll-down": "kiwi-volume down", "on-click-right": "kiwi-settings --page sound"},
