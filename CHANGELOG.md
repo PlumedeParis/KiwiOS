@@ -25,7 +25,6 @@ small live system, continues alongside it.
   Open and Remove buttons, progress, an Installed tab and an Updates tab that
   installs all updates. Only administrators can install apps.
 - Automatic security updates (unattended-upgrades).
-- Boot splash while Kiwi OS starts.
 - `make full` builds the Kiwi OS 2 ISO.
 
 ### Changed
