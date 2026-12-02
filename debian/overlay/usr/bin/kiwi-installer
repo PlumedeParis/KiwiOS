@@ -58,6 +58,11 @@ STEPS_EN = {"partition": "Preparing the disk…", "format": "Preparing the disk�
             "configure": "Configuring the system…", "bootloader": "Installing the boot loader…", "done": "Done"}
 
 
+def size(n):
+    s = kiwi_install.disk_size(n)
+    return s.replace(" GB", " Go").replace(" TB", " To").replace(".", ",") if LANG.startswith("fr") else s
+
+
 def t(text):
     if LANG.startswith("fr"):
         return T.get(text, text)
@@ -213,7 +218,7 @@ class InstallerWindow(Gtk.Window):
             img.set_pixel_size(36)
             box.add(img)
             text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-            name = Gtk.Label(label=f"{d['model']}  ·  {kiwi_install.disk_size(d['size'])}", xalign=0)
+            name = Gtk.Label(label=f"{d['model']}  ·  {size(d['size'])}", xalign=0)
             name.get_style_context().add_class("inst-big")
             text.add(name)
             state = (t("Too small (at least 10 GB)") if not d["usable"]
@@ -263,7 +268,7 @@ class InstallerWindow(Gtk.Window):
 
     def refresh_confirm(self):
         d = self.disk
-        self.confirm_disk.set_text(f"{d['model']}  ·  {kiwi_install.disk_size(d['size'])}  ({d['path']})")
+        self.confirm_disk.set_text(f"{d['model']}  ·  {size(d['size'])}  ({d['path']})")
         self.confirm_note.set_text(t("At least 25 GB is recommended to install apps.")
                                    if d["size"] < kiwi_install.RECOMMENDED_SIZE else "")
 
