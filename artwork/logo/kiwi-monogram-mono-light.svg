@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <title>Kiwi OS</title>
+  <rect width="512" height="512" rx="113" fill="#FFFFFF"/>
+  <path fill="#15181C" d="M144,136h50v240h-50z M220,256L291.3,136H372L300.7,256L372,376H291.3Z"/>
+</svg>

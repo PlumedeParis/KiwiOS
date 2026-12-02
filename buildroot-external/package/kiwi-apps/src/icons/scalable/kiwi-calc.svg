@@ -1,5 +1,23 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-  <rect x="3" y="3" width="58" height="58" rx="13" fill="#2b2e30"/>
-  <rect x="3.5" y="3.5" width="57" height="57" rx="12.5" fill="none" stroke="#8EE000" stroke-opacity="0.35"/>
-  <rect x="17" y="11" width="30" height="42" rx="4" fill="#e9eef0"/><rect x="21" y="15" width="22" height="9" rx="2" fill="#2b2e30"/><rect x="21" y="28" width="6" height="6" rx="1.5" fill="#6b7177"/><rect x="29" y="28" width="6" height="6" rx="1.5" fill="#6b7177"/><rect x="37" y="28" width="6" height="6" rx="1.5" fill="#8EE000"/><rect x="21" y="36" width="6" height="6" rx="1.5" fill="#6b7177"/><rect x="29" y="36" width="6" height="6" rx="1.5" fill="#6b7177"/><rect x="37" y="36" width="6" height="6" rx="1.5" fill="#8EE000"/><rect x="21" y="44" width="6" height="6" rx="1.5" fill="#6b7177"/><rect x="29" y="44" width="6" height="6" rx="1.5" fill="#6b7177"/><rect x="37" y="44" width="6" height="6" rx="1.5" fill="#8EE000"/>
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#454C55"/>
+      <stop offset="1" stop-color="#22272D"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="13" fill="url(#tile)"/>
+  <rect x="4.5" y="4.5" width="55" height="55" rx="12.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.10"/>
+  <g transform="translate(14 14) scale(1.5)" fill="none" stroke="#FFFFFF" stroke-width="1.6"
+     stroke-linecap="round" stroke-linejoin="round">
+  <rect width="16" height="20" x="4" y="2" rx="2" />
+  <line x1="8" x2="16" y1="6" y2="6" />
+  <line x1="16" x2="16" y1="14" y2="18" />
+  <path d="M16 10h.01" />
+  <path d="M12 10h.01" />
+  <path d="M8 10h.01" />
+  <path d="M12 14h.01" />
+  <path d="M8 14h.01" />
+  <path d="M12 18h.01" />
+  <path d="M8 18h.01" />
+</g>
 </svg>

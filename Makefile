@@ -7,7 +7,7 @@
 #   make menuconfig / linux-menuconfig / savedefconfig
 #   make br-<target> -> any Buildroot target, e.g. make br-labwc-rebuild
 #   make theme      -> regenerate theme files from design/tokens.json
-#   make artwork    -> regenerate logo, wallpapers, icons (needs rsvg-convert)
+#   make artwork    -> regenerate logo, wallpapers, icons, sounds (rsvg-convert, ImageMagick, numpy, fonttools)
 #   make clean / distclean
 
 SHELL        := /bin/bash
@@ -68,7 +68,7 @@ theme:
 	python3 $(TOP)/scripts/gen-theme.py
 
 artwork: theme
-	$(TOP)/scripts/render-artwork.sh
+	python3 $(TOP)/scripts/gen-artwork.py
 
 qemu:
 	$(TOP)/scripts/run-qemu.sh bios

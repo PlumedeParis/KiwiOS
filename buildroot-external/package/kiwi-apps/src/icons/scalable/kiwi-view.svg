@@ -1,5 +1,16 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-  <rect x="3" y="3" width="58" height="58" rx="13" fill="#2b2e30"/>
-  <rect x="3.5" y="3.5" width="57" height="57" rx="12.5" fill="none" stroke="#8EE000" stroke-opacity="0.35"/>
-  <rect x="12" y="15" width="40" height="34" rx="4" fill="none" stroke="#8EE000" stroke-width="3.5"/><circle cx="23" cy="25" r="4" fill="#ffd166"/><path d="M15 46 l11-12 8 8 6-6 10 10z" fill="#8EE000"/>
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#454C55"/>
+      <stop offset="1" stop-color="#22272D"/>
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="56" height="56" rx="13" fill="url(#tile)"/>
+  <rect x="4.5" y="4.5" width="55" height="55" rx="12.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.10"/>
+  <g transform="translate(14 14) scale(1.5)" fill="none" stroke="#FFFFFF" stroke-width="1.6"
+     stroke-linecap="round" stroke-linejoin="round">
+  <rect width="18" height="18" x="3" y="3" rx="2" ry="2" />
+  <circle cx="9" cy="9" r="2" />
+  <path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21" />
+</g>
 </svg>
