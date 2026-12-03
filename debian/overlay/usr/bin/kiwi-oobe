@@ -401,6 +401,9 @@ class Oobe(Gtk.Window):
             grid.attach(entry, 1, i, 1, 1)
         self.account_error = Gtk.Label(label="", xalign=0, wrap=True)
         self.account_error.get_style_context().add_class("oobe-error")
+        # the message goes away as soon as the person corrects a field
+        for e in (self.e_fullname, self.e_username, self.e_password, self.e_confirm, self.e_hostname):
+            e.connect("changed", lambda *_a: self.account_error.set_text(""))
         hint = dim(t("Used to log in. Lowercase letters, digits, - and _."))
         hint.get_style_context().add_class("oobe-hint")
         top = Gtk.Box(spacing=16, margin_bottom=8)
