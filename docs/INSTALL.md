@@ -29,7 +29,7 @@ In VirtualBox, click **New**:
 | Hard Disk | **Create a virtual hard disk now**, size **32 GB** or more (10 GB minimum; 25 GB or more to install apps) |
 
 The virtual disk grows only as it fills up: a 32 GB disk with Kiwi OS
-installed uses about 5 GB on your computer.
+installed uses about 3 GB on your computer.
 
 Then open **Settings** for the new machine:
 
