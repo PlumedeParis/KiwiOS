@@ -19,6 +19,38 @@ put() { cp -rT --no-preserve=ownership --preserve=mode "$1" "$2"; }
 # apt's proxy settings (build machines only) come from mmdebstrap's apt.conf.d file
 apt_get() { apt-get -q -y "$@"; }
 
+# ------------------------------------------------------------------ slimming
+# Kiwi OS 2 runs in a virtual machine: leave out what only real hardware or
+# other languages need. dpkg skips these paths now and on every update.
+step "slimming"
+kmods='kernel/drivers/net/wireless kernel/drivers/net/wwan kernel/drivers/bluetooth kernel/drivers/media
+kernel/drivers/infiniband kernel/drivers/staging kernel/drivers/iio kernel/drivers/comedi kernel/drivers/mtd
+kernel/drivers/isdn kernel/drivers/gpu/drm/amd kernel/drivers/gpu/drm/radeon kernel/drivers/gpu/drm/nouveau
+kernel/drivers/gpu/drm/i915 kernel/drivers/gpu/drm/xe kernel/net/bluetooth kernel/net/mac80211
+kernel/net/wireless kernel/sound/soc'
+{
+	echo "# Kiwi OS: no translations except English and French, no manuals"
+	echo "path-exclude=/usr/share/locale/*"
+	echo "path-include=/usr/share/locale/locale.alias"
+	echo "path-include=/usr/share/locale/en*"
+	echo "path-include=/usr/share/locale/fr*"
+	echo "path-exclude=/usr/share/man/*"
+	echo "path-exclude=/usr/share/info/*"
+	echo "path-exclude=/usr/share/doc/*"
+	echo "path-include=/usr/share/doc/*/copyright"
+	echo "path-exclude=/usr/share/help/*"
+	echo "path-include=/usr/share/help/C/*"
+	echo "path-include=/usr/share/help/fr/*"
+	echo "# Kiwi OS: no drivers for hardware a virtual machine does not have"
+	for d in $kmods; do echo "path-exclude=/usr/lib/modules/*/$d/*"; done
+} > /etc/dpkg/dpkg.cfg.d/kiwi-slim
+# the same for what the base system already installed
+find /usr/share/locale -mindepth 1 -maxdepth 1 ! -name locale.alias ! -name 'en*' ! -name 'fr*' -exec rm -rf {} +
+rm -rf /usr/share/man/* /usr/share/info/*
+find /usr/share/doc -mindepth 1 ! -type d ! -name copyright -delete 2>/dev/null || true
+for d in $kmods; do rm -rf /usr/lib/modules/*/"$d"; done
+for k in /usr/lib/modules/*/; do depmod "$(basename "$k")"; done
+
 # ------------------------------------------------------------------ packages
 step "packages"
 pkgs=$(sed -e 's/#.*//' -e 's/[[:space:]]//g' "$SRC/debian/packages.list" | grep -v '^$' | tr '\n' ' ')
@@ -34,7 +66,11 @@ ft_key=$(dpkg -L fasttrack-archive-keyring | grep -m1 -E '\.(gpg|pgp|asc)$')
 sed -i "s|^Signed-By: .*|Signed-By: $ft_key|" /etc/apt/sources.list.d/fasttrack.sources
 apt_get update
 # shellcheck disable=SC2086
-apt_get install $pkgs virtualbox-guest-utils virtualbox-guest-x11 modemmanager-
+# not needed in a virtual machine (all only recommended by other packages):
+# video decoding drivers for real GPUs, Vulkan, wireless firmware, Perl.
+apt_get install $pkgs virtualbox-guest-utils virtualbox-guest-x11 modemmanager- \
+	va-driver-all- intel-media-va-driver- mesa-va-drivers- mesa-vulkan-drivers- \
+	firmware-ath9k-htc- firmware-carl9170- perl-
 for f in /etc/pam.d/login /usr/sbin/greetd /usr/bin/firefox-esr /usr/bin/flatpak \
          /usr/lib/x86_64-linux-gnu/libgtk-session-lock.so.0 /usr/lib/x86_64-linux-gnu/libgtk-layer-shell.so.0; do
 	[ -e "$f" ] || { echo "missing after install: $f" >&2; exit 1; }

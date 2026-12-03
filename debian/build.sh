@@ -130,6 +130,14 @@ build_iso() {
 	log "Customising (Kiwi OS $VERSION)"
 	mount_chroot
 	[ -n "$PROXY_CA" ] && cp "$PROXY_CA" "$ROOT/etc/kiwi-build-ca.crt"
+	# apt settings for this build (the cached base may hold an older proxy address)
+	{
+		echo 'Acquire::Retries "5";'
+		if [ -n "${HTTPS_PROXY:-${https_proxy:-}}" ]; then
+			echo "Acquire::https::Proxy \"${HTTPS_PROXY:-$https_proxy}\";"
+			[ -n "$PROXY_CA" ] && echo 'Acquire::https::CAInfo "/etc/kiwi-build-ca.crt";'
+		fi
+	} > "$ROOT/etc/apt/apt.conf.d/99mmdebstrap"
 	cp /etc/resolv.conf "$ROOT/etc/resolv.conf" 2>/dev/null || true
 	chroot "$ROOT" /usr/bin/env -i PATH=/usr/sbin:/usr/bin:/sbin:/bin HOME=/root LANG=C.UTF-8 \
 		KIWI_VERSION="$VERSION" HTTPS_PROXY="${HTTPS_PROXY:-}" \
@@ -140,7 +148,7 @@ build_iso() {
 	rm -f "$ROOT/etc/kiwi-build-ca.crt" "$ROOT"/etc/apt/apt.conf.d/99mmdebstrap
 	: > "$ROOT/etc/resolv.conf"
 
-	log "Compressing the system (squashfs, zstd)"
+	log "Compressing the system (squashfs, xz)"
 	rm -rf "$ISO_DIR"
 	mkdir -p "$ISO_DIR/live" "$ISO_DIR/boot/grub" "$ISO_DIR/kiwios"
 	local kver
@@ -148,7 +156,7 @@ build_iso() {
 	cp "$ROOT/boot/vmlinuz-$kver" "$ISO_DIR/live/vmlinuz"
 	cp "$ROOT/boot/initrd.img-$kver" "$ISO_DIR/live/initrd.img"
 	mksquashfs "$ROOT" "$ISO_DIR/live/filesystem.squashfs" \
-		-comp zstd -Xcompression-level 15 -b 1M -noappend -no-progress \
+		-comp xz -Xbcj x86 -b 1M -noappend -no-progress \
 		-wildcards -e 'proc/*' 'sys/*' 'dev/*' 'run/*' 'tmp/*' 'var/tmp/*' \
 		'var/cache/apt/archives/*.deb' 'var/lib/apt/lists/*' 'root/.cache'
 	du -sx --block-size=1 "$ROOT" | cut -f1 > "$ISO_DIR/live/filesystem.size"
