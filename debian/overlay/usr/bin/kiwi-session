@@ -16,11 +16,18 @@ export PATH="$HOME/.local/bin:$PATH"
 # apps installed from Flathub
 export XDG_DATA_DIRS="$HOME/.local/share/flatpak/exports/share:/var/lib/flatpak/exports/share:/usr/local/share:/usr/share"
 
-# Software rendering works on every virtual graphics card (VirtualBox,
-# QEMU, VMware) and is fast enough for a 2D desktop. Create
-# /etc/kiwi/hardware-graphics to use the GPU instead.
-# GTK 4 apps draw text wrongly with emulated OpenGL: use software drawing too.
-[ -e /etc/kiwi/hardware-graphics ] || export WLR_RENDERER=pixman GSK_RENDERER=cairo
+# Graphics: use the GPU when the virtual machine really has 3D acceleration
+# (VirtualBox "Enable 3D Acceleration", VMware, virgl), else software rendering,
+# which works on every virtual graphics card and is fast enough for a 2D
+# desktop. GTK 4 apps draw text wrongly with emulated OpenGL: software there too.
+# Force a choice with /etc/kiwi/hardware-graphics or /etc/kiwi/software-graphics.
+use_gpu() {
+	[ -e /etc/kiwi/software-graphics ] && return 1
+	[ -e /etc/kiwi/hardware-graphics ] && return 0
+	grep -qw nomodeset /proc/cmdline && return 1
+	EGL_LOG_LEVEL=fatal timeout 10 /usr/libexec/kiwi/gpu-check >/dev/null 2>&1
+}
+software() { export WLR_RENDERER=pixman GSK_RENDERER=cairo; }
 grep -qw nomodeset /proc/cmdline && export WLR_NO_HARDWARE_CURSORS=1
 
 # language: system default, then the user's choice
@@ -40,4 +47,12 @@ fi
 
 xdg-user-dirs-update >/dev/null 2>&1
 kiwi-appearance --init
+if use_gpu; then
+	# if the GPU renderer fails at start, come back with software rendering
+	start=$(date +%s)
+	labwc >"$HOME/.cache/labwc.log" 2>&1 && exit 0
+	[ $(($(date +%s) - start)) -lt 15 ] || exit 1
+	mv -f "$HOME/.cache/labwc.log" "$HOME/.cache/labwc-gpu.log"
+fi
+software
 exec labwc >"$HOME/.cache/labwc.log" 2>&1

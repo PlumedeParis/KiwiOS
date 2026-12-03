@@ -1,62 +1,34 @@
-// Kiwi OS taskbar. Generated from design/tokens.json by scripts/gen-theme.py - do not edit.
+// Kiwi OS 2 top bar. Generated from design/tokens.json by scripts/gen-theme.py - do not edit.
 {
   "layer": "top",
-  "position": "bottom",
-  "height": 44,
+  "position": "top",
+  "height": 30,
   "spacing": 0,
   "modules-left": [
-    "image#start",
-    "image#pin-files",
-    "image#pin-browser",
-    "image#pin-store",
-    "image#pin-terminal",
-    "image#pin-settings",
-    "wlr/taskbar"
+    "image#kiwi",
+    "custom/app"
   ],
   "modules-center": [],
   "modules-right": [
     "custom/kbd",
     "custom/network",
     "custom/volume",
+    "custom/control",
     "clock"
   ],
-  "image#start": {
-    "exec": "kiwi-pin start",
-    "size": 26,
-    "on-click": "kiwi-menu"
+  "image#kiwi": {
+    "exec": "kiwi-pin logo",
+    "size": 16,
+    "on-click": "kiwi-control system",
+    "tooltip": false
   },
-  "image#pin-files": {
-    "exec": "kiwi-pin icon org.kiwios.Files",
-    "size": 24,
-    "on-click": "kiwi-pin run org.kiwios.Files"
-  },
-  "image#pin-browser": {
-    "exec": "kiwi-pin icon firefox-esr",
-    "size": 24,
-    "on-click": "kiwi-pin run firefox-esr"
-  },
-  "image#pin-store": {
-    "exec": "kiwi-pin icon org.kiwios.Store",
-    "size": 24,
-    "on-click": "kiwi-pin run org.kiwios.Store"
-  },
-  "image#pin-terminal": {
-    "exec": "kiwi-pin icon foot",
-    "size": 24,
-    "on-click": "kiwi-pin run foot"
-  },
-  "image#pin-settings": {
-    "exec": "kiwi-pin icon org.kiwios.Settings",
-    "size": 24,
-    "on-click": "kiwi-pin run org.kiwios.Settings"
-  },
-  "wlr/taskbar": {
-    "format": "{icon} {title:.22}",
-    "icon-size": 20,
-    "icon-theme": "Adwaita",
-    "on-click": "activate",
-    "on-click-middle": "close",
-    "tooltip-format": "{title}"
+  "custom/app": {
+    "exec": "kiwi-pin active",
+    "interval": "once",
+    "signal": 10,
+    "format": "{}",
+    "tooltip": false,
+    "on-click": "kiwi-control system"
   },
   "custom/kbd": {
     "exec": "kiwi-kbd-indicator",
@@ -71,7 +43,7 @@
     "return-type": "json",
     "interval": 5,
     "format": "{}",
-    "on-click": "kiwi-settings --page network"
+    "on-click": "kiwi-control"
   },
   "custom/volume": {
     "exec": "kiwi-volume status",
@@ -79,14 +51,19 @@
     "interval": 30,
     "signal": 8,
     "format": "{}",
-    "on-click": "kiwi-volume mute",
+    "on-click": "kiwi-control",
     "on-scroll-up": "kiwi-volume up",
-    "on-scroll-down": "kiwi-volume down",
-    "on-click-right": "kiwi-settings --page sound"
+    "on-scroll-down": "kiwi-volume down"
+  },
+  "custom/control": {
+    "exec": "kiwi-pin control-icon",
+    "interval": "once",
+    "format": "{}",
+    "tooltip": false,
+    "on-click": "kiwi-control"
   },
   "clock": {
-    "format": "{:L%H:%M\n%e %b %Y}",
-    "justify": "center",
+    "format": "{:L%a %e %b  %H:%M}",
     "tooltip-format": "<tt>{calendar}</tt>",
     "calendar": {
       "mode": "month",

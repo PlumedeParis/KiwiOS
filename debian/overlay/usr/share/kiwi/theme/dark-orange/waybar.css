@@ -1,0 +1,35 @@
+/* Kiwi OS 2 top bar (dark). Generated from design/tokens.json by scripts/gen-theme.py - do not edit. */
+* {
+  font-family: "Inter", "Kiwi Icons", sans-serif;
+  font-size: 13px;
+  font-feature-settings: "tnum";
+  min-height: 0;
+  border: none;
+  border-radius: 0;
+}
+window#waybar {
+  background: rgba(17, 19, 24, 0.55);
+  color: #FFFFFF;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+tooltip { background: rgba(42, 45, 53, 0.97); border: 1px solid #363A43; border-radius: 8px; }
+tooltip label { color: #E9EBEE; }
+
+.modules-left { margin-left: 8px; }
+.modules-right { margin-right: 8px; }
+
+#image.kiwi, #custom-app, #custom-kbd, #custom-network, #custom-volume, #custom-control, #clock {
+  padding: 0 9px;
+  margin: 3px 1px;
+  border-radius: 7px;
+  color: #FFFFFF;
+  transition: background-color 150ms ease;
+}
+#image.kiwi { padding: 0 10px; }
+#image.kiwi:hover, #custom-kbd:hover, #custom-network:hover, #custom-volume:hover,
+#custom-control:hover, #clock:hover { background: rgba(255, 255, 255, 0.14); }
+#custom-app { font-weight: 700; padding-left: 6px; }
+#custom-network, #custom-volume, #custom-control { font-family: "Kiwi Icons", "Inter"; font-size: 15px; }
+#custom-kbd { font-size: 11px; font-weight: 700; }
+#clock { font-weight: 500; padding: 0 10px; }
+#custom-network.disconnected, #custom-volume.muted { opacity: 0.6; }

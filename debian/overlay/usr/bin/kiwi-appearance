@@ -1,0 +1,176 @@
+#!/bin/sh
+#
+# kiwi-appearance - apply the Kiwi OS appearance for the current user.
+#
+#   kiwi-appearance                 apply the saved settings (and reload the desktop)
+#   kiwi-appearance --init          write the config files only (before the desktop starts)
+#   kiwi-appearance set style dark|light|highcontrast
+#   kiwi-appearance set wallpaper slate|contour|grid|arcs|dune|prism|/path/to/picture
+#   kiwi-appearance set accent blue|teal|purple|pink|orange|green|graphite
+#   kiwi-appearance set motion full|reduced
+#   kiwi-appearance get style|wallpaper|accent|motion
+#
+# Settings are stored in ~/.config/kiwi/appearance.conf.
+#
+CONF_DIR="${XDG_CONFIG_HOME:-$HOME/.config}"
+CONF="$CONF_DIR/kiwi/appearance.conf"
+THEMES=/usr/share/kiwi/theme
+WALLS=/usr/share/backgrounds/kiwi
+
+KIWI_STYLE=dark
+KIWI_WALLPAPER=flow
+KIWI_ACCENT=blue
+KIWI_MOTION=full
+[ -r /etc/kiwi/boot.conf ] && . /etc/kiwi/boot.conf
+[ "${KIWI_CONTRAST:-}" = high ] && KIWI_STYLE=highcontrast
+[ -r "$CONF" ] && . "$CONF"
+
+save() {
+	mkdir -p "${CONF%/*}"
+	printf "KIWI_STYLE=%s\nKIWI_WALLPAPER='%s'\nKIWI_ACCENT=%s\nKIWI_MOTION=%s\n" \
+		"$KIWI_STYLE" "$KIWI_WALLPAPER" "$KIWI_ACCENT" "$KIWI_MOTION" > "$CONF"
+}
+
+wallpaper_file() {
+	# a picture chosen by the user
+	case "$KIWI_WALLPAPER" in
+		/*) [ -r "$KIWI_WALLPAPER" ] && { echo "$KIWI_WALLPAPER"; return; }
+		    KIWI_WALLPAPER=flow ;;
+	esac
+	variant=dark
+	[ "$KIWI_STYLE" = light ] && variant=light
+	res=1080p
+	# Use the 4K image only on large screens (it costs ~32 MB of RAM in swaybg).
+	for m in /sys/class/drm/card*-*/modes; do
+		w=$(head -n1 "$m" 2>/dev/null | cut -dx -f1)
+		[ -n "$w" ] && [ "$w" -gt 2560 ] 2>/dev/null && res=4k
+	done
+	echo "$WALLS/$KIWI_WALLPAPER-$variant-$res.jpg"
+}
+
+accent_label() {
+	case "$1" in
+		teal) echo Teal ;; purple) echo Purple ;; pink) echo Pink ;; orange) echo Orange ;;
+		green) echo Green ;; graphite) echo Graphite ;; *) echo "" ;;
+	esac
+}
+
+write_files() {
+	label=$(accent_label "$KIWI_ACCENT")
+	[ -n "$label" ] || KIWI_ACCENT=blue
+	suffix=${label:+-$label}
+	case "$KIWI_STYLE" in
+		light)        gtk=Kiwi$suffix;       dark=0; labwc=Kiwi-Light$suffix ;;
+		highcontrast) gtk=Kiwi-HighContrast; dark=1; labwc=Kiwi-HighContrast ;;
+		*)            gtk=Kiwi$suffix;       dark=1; labwc=Kiwi-Dark$suffix; KIWI_STYLE=dark ;;
+	esac
+	tdir=$KIWI_STYLE
+	[ "$KIWI_ACCENT" != blue ] && [ "$KIWI_STYLE" != highcontrast ] && tdir=$KIWI_STYLE-$KIWI_ACCENT
+	anim=1; [ "$KIWI_MOTION" = reduced ] && anim=0
+	mkdir -p "$CONF_DIR/gtk-3.0" "$CONF_DIR/labwc" "$CONF_DIR/waybar" "$CONF_DIR/foot" "$CONF_DIR/fuzzel" "$CONF_DIR/mako"
+	cat > "$CONF_DIR/gtk-3.0/settings.ini" <<EOF
+[Settings]
+gtk-theme-name=$gtk
+gtk-application-prefer-dark-theme=$dark
+gtk-icon-theme-name=Adwaita
+gtk-cursor-theme-name=Adwaita
+gtk-cursor-theme-size=24
+gtk-font-name=Inter 10
+gtk-enable-animations=$anim
+gtk-overlay-scrolling=1
+gtk-decoration-layout=close,minimize,maximize:
+gtk-enable-event-sounds=0
+EOF
+	# GTK 4 and libadwaita apps (Kiwi OS 2 Store apps) follow the same style
+	mkdir -p "$CONF_DIR/gtk-4.0"
+	printf '[Settings]\ngtk-application-prefer-dark-theme=%s\ngtk-font-name=Inter 10\ngtk-decoration-layout=close,minimize,maximize:\ngtk-enable-animations=%s\n' \
+		"$dark" "$anim" > "$CONF_DIR/gtk-4.0/settings.ini"
+	if command -v gsettings >/dev/null 2>&1; then
+		scheme=prefer-dark; [ "$dark" = 0 ] && scheme=default
+		gsettings set org.gnome.desktop.interface color-scheme "$scheme" 2>/dev/null
+		# on Wayland GTK 3 reads its theme from here, not from settings.ini
+		gsettings set org.gnome.desktop.interface gtk-theme "$gtk" 2>/dev/null
+		accent=$KIWI_ACCENT; [ "$accent" = graphite ] && accent=slate
+		gsettings set org.gnome.desktop.interface accent-color "$accent" 2>/dev/null
+		gsettings set org.gnome.desktop.interface font-name "Inter 10" 2>/dev/null
+		gsettings set org.gnome.desktop.wm.preferences button-layout "close,minimize,maximize:" 2>/dev/null
+		gsettings set org.gnome.desktop.interface enable-animations "$([ $anim = 1 ] && echo true || echo false)" 2>/dev/null
+	fi
+	ln -sf "/usr/share/themes/$labwc/openbox-3/themerc" "$CONF_DIR/labwc/themerc-override"
+	printf '@import "%s/%s/waybar.css";\n' "$THEMES" "$tdir" > "$CONF_DIR/waybar/style.css"
+	cp "$THEMES/$KIWI_STYLE/foot.ini" "$CONF_DIR/foot/colors.ini"
+	cp "$THEMES/$tdir/fuzzel.ini" "$CONF_DIR/fuzzel/fuzzel.ini"
+	cp "$THEMES/$KIWI_STYLE/mako" "$CONF_DIR/mako/config"
+	write_menu
+}
+
+# desktop right-click menu, in the session language
+write_menu() {
+	case "${LANG:-en}" in
+		fr*) t1="Changer le fond d’écran…"; t2="Réglages du Bureau et du Dock…"; t3="Fichiers"; t4="Terminal"
+		     t5="Launchpad"; t6="Centre de contrôle"; t7="Verrouiller l’écran"; t8="Se déconnecter" ;;
+		*)   t1="Change Wallpaper…"; t2="Desktop &amp; Dock Settings…"; t3="Files"; t4="Terminal"
+		     t5="Launchpad"; t6="Control Center"; t7="Lock Screen"; t8="Log Out" ;;
+	esac
+	cat > "$CONF_DIR/labwc/menu.xml" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Kiwi OS desktop menu, written by kiwi-appearance -->
+<openbox_menu>
+  <menu id="root-menu" label="">
+    <item label="$t1" icon="kiwi-settings"><action name="Execute" command="kiwi-settings --page appearance" /></item>
+    <item label="$t2" icon="kiwi-settings"><action name="Execute" command="kiwi-settings --page dock" /></item>
+    <separator />
+    <item label="$t5" icon="kiwi-launchpad"><action name="Execute" command="kiwi-menu" /></item>
+    <item label="$t3" icon="kiwi-files"><action name="Execute" command="kiwi-files" /></item>
+    <item label="$t4" icon="kiwi-terminal"><action name="Execute" command="foot" /></item>
+    <item label="$t6"><action name="Execute" command="kiwi-control" /></item>
+    <separator />
+    <item label="$t7"><action name="Execute" command="kiwi-lock" /></item>
+    <item label="$t8"><action name="Exit" /></item>
+  </menu>
+</openbox_menu>
+EOF
+}
+
+reload() {
+	[ -n "$WAYLAND_DISPLAY" ] || return 0
+	labwc --reconfigure 2>/dev/null
+	pkill -USR2 -x waybar 2>/dev/null
+	makoctl reload 2>/dev/null
+	dock="${XDG_RUNTIME_DIR:-/tmp}/kiwi-dock.pid"
+	[ -r "$dock" ] && kill -USR1 "$(cat "$dock")" 2>/dev/null
+	pkill -x swaybg 2>/dev/null
+	setsid swaybg -m fill -c '#15181C' -i "$(wallpaper_file)" >/dev/null 2>&1 &
+}
+
+case "$1" in
+	--init) write_files ;;
+	--wallpaper-file) wallpaper_file ;;
+	get)
+		case "$2" in
+			style) echo "$KIWI_STYLE" ;;
+			wallpaper) echo "$KIWI_WALLPAPER" ;;
+			accent) echo "$KIWI_ACCENT" ;;
+			motion) echo "$KIWI_MOTION" ;;
+		esac ;;
+	set)
+		case "$2" in
+			style)
+				case "$3" in dark|light|highcontrast) KIWI_STYLE=$3 ;; *) echo "unknown style: $3" >&2; exit 1 ;; esac ;;
+			wallpaper)
+				case "$3" in
+					/*) [ -r "$3" ] || { echo "cannot read: $3" >&2; exit 1; } ;;
+					*) [ -e "$WALLS/$3-dark-1080p.jpg" ] || { echo "unknown wallpaper: $3" >&2; exit 1; } ;;
+				esac
+				KIWI_WALLPAPER=$3 ;;
+			accent)
+				[ -n "$(accent_label "$3")" ] || [ "$3" = blue ] || { echo "unknown accent: $3" >&2; exit 1; }
+				KIWI_ACCENT=$3 ;;
+			motion)
+				case "$3" in full|reduced) KIWI_MOTION=$3 ;; *) echo "unknown motion: $3" >&2; exit 1 ;; esac ;;
+			*) echo "usage: kiwi-appearance set style|wallpaper|accent|motion VALUE" >&2; exit 1 ;;
+		esac
+		save; write_files; reload ;;
+	""|--apply) write_files; reload ;;
+	*) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac

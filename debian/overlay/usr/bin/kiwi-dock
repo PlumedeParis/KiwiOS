@@ -1,0 +1,815 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Kiwi OS Dock: pinned and open apps on a floating glass shelf.
+
+- one click opens an app, or brings its window to the front (or minimises it
+  when it is already in front); a dot shows the apps that are open
+- icons grow under the pointer (magnification), a new app bounces while it starts
+- right click: open windows, New Window, Keep in Dock, Quit; Trash: Empty Trash
+- settings (Settings > Desktop & Dock) are in ~/.config/kiwi/dock.json;
+  kill -USR1 the dock (pid in $XDG_RUNTIME_DIR/kiwi-dock.pid) to reload them
+
+Drawing is done in one cairo pass; the animation timer only runs while
+something moves, so an idle dock uses no CPU.
+"""
+import json
+import math
+import os
+import signal
+import sys
+import time
+
+sys.path.insert(0, "/usr/lib/kiwi")
+import cairo  # noqa: E402
+import gi  # noqa: E402
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("GtkLayerShell", "0.1")
+gi.require_version("PangoCairo", "1.0")
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, GtkLayerShell, Pango, PangoCairo  # noqa: E402
+
+from kiwi_toplevel import Toplevels  # noqa: E402
+
+RUNTIME = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
+CONFIG = os.path.join(GLib.get_user_config_dir(), "kiwi", "dock.json")
+DEFAULTS = "/usr/share/kiwi/dock.json"
+APPEARANCE = os.path.join(GLib.get_user_config_dir(), "kiwi", "appearance.conf")
+TRASH = os.path.join(GLib.get_user_data_dir(), "Trash")
+ACTIVE_FILE = os.path.join(RUNTIME, "kiwi-active-app")
+FR = os.environ.get("LANG", "").startswith("fr")
+
+T = {"Launchpad": "Launchpad", "Trash": "Corbeille", "Open": "Ouvrir", "New Window": "Nouvelle fenêtre",
+     "Keep in Dock": "Garder dans le Dock", "Quit": "Quitter", "Empty Trash": "Vider la corbeille",
+     "Desktop": "Bureau", "Show All Windows": "Afficher toutes les fenêtres",
+     "Dock Settings…": "Réglages du Dock…"}
+
+
+def tr(s):
+    return T.get(s, s) if FR else s
+
+
+SIZES = {"small": 40, "medium": 50, "large": 62}
+MAGNIFY = 1.55               # largest icon / normal icon
+PAD = 7                      # glass padding around the icons
+GAP_RATIO = 0.18             # space between icons, relative to the icon size
+EDGE = 8                     # space between the dock and the screen edge
+TIP = 40                     # room for the name label above a magnified icon
+
+
+def load_settings():
+    cfg = {"apps": ["org.kiwios.Files", "firefox-esr", "org.kiwios.Store", "foot", "org.kiwios.Settings"],
+           "size": "medium", "magnification": True, "position": "bottom"}
+    for path in (DEFAULTS, CONFIG):
+        try:
+            with open(path) as f:
+                cfg.update(json.load(f))
+        except (OSError, ValueError):
+            pass
+    if cfg.get("size") not in SIZES:
+        cfg["size"] = "medium"
+    if cfg.get("position") not in ("bottom", "left", "right"):
+        cfg["position"] = "bottom"
+    return cfg
+
+
+def save_apps(apps):
+    cfg = {}
+    try:
+        with open(CONFIG) as f:
+            cfg = json.load(f)
+    except (OSError, ValueError):
+        pass
+    cfg["apps"] = apps
+    os.makedirs(os.path.dirname(CONFIG), exist_ok=True)
+    tmp = CONFIG + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(cfg, f, indent=2)
+    os.replace(tmp, CONFIG)
+
+
+def appearance(key, default):
+    try:
+        with open(APPEARANCE) as f:
+            for line in f:
+                if line.startswith(key + "="):
+                    return line.split("=", 1)[1].strip().strip("'")
+    except OSError:
+        pass
+    return default
+
+
+def trash_full():
+    try:
+        return any(True for _ in os.scandir(os.path.join(TRASH, "files")))
+    except OSError:
+        return False
+
+
+def rounded(cr, x, y, w, h, r):
+    r = min(r, w / 2, h / 2)
+    cr.new_sub_path()
+    cr.arc(x + w - r, y + r, r, -math.pi / 2, 0)
+    cr.arc(x + w - r, y + h - r, r, 0, math.pi / 2)
+    cr.arc(x + r, y + h - r, r, math.pi / 2, math.pi)
+    cr.arc(x + r, y + r, r, math.pi, 3 * math.pi / 2)
+    cr.close_path()
+
+
+# ----------------------------------------------------------------- dock items
+class Item:
+    """One icon on the dock: an app (pinned and/or open), Launchpad or Trash."""
+
+    def __init__(self, kind, key, info=None):
+        self.kind = kind            # "app", "launchpad", "trash"
+        self.key = key              # desktop id (without .desktop) or app_id
+        self.info = info            # Gio.DesktopAppInfo or None
+        self.pinned = False
+        self.windows = []
+        self.scale = 1.0            # current magnification
+        self.bounce_until = 0.0
+        self.bounce_start = 0.0
+        self.icon = None            # cairo surface at the largest size
+        self.icon_name = None
+
+    @property
+    def name(self):
+        if self.kind == "launchpad":
+            return tr("Launchpad")
+        if self.kind == "trash":
+            return tr("Trash")
+        if self.info:
+            return self.info.get_display_name()
+        return self.key
+
+
+def find_app(app_id):
+    """Desktop entry for a window's app_id (several naming conventions exist)."""
+    if not app_id:
+        return None, app_id
+    for cand in (app_id, app_id.lower(), app_id.split(".")[-1].lower()):
+        try:
+            info = Gio.DesktopAppInfo.new(cand + ".desktop")
+        except TypeError:
+            info = None
+        if info:
+            return info, cand
+    low = app_id.lower()
+    for info in Gio.AppInfo.get_all():
+        wm = (info.get_startup_wm_class() or "").lower() if hasattr(info, "get_startup_wm_class") else ""
+        exe = os.path.basename((info.get_commandline() or "").split(" ")[0]).lower()
+        if wm == low or exe == low:
+            return info, info.get_id()[:-8]
+    return None, app_id
+
+
+# ----------------------------------------------------------------------- dock
+class Dock(Gtk.Window):
+    def __init__(self):
+        super().__init__(title="Kiwi Dock")
+        GtkLayerShell.init_for_window(self)
+        GtkLayerShell.set_namespace(self, "kiwi-dock")
+        GtkLayerShell.set_layer(self, GtkLayerShell.Layer.TOP)
+        GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.NONE)
+        visual = self.get_screen().get_rgba_visual()
+        if visual:
+            self.set_visual(visual)
+        self.set_app_paintable(True)
+        self.area = Gtk.DrawingArea()
+        self.area.add_events(Gdk.EventMask.POINTER_MOTION_MASK | Gdk.EventMask.BUTTON_PRESS_MASK
+                             | Gdk.EventMask.BUTTON_RELEASE_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK
+                             | Gdk.EventMask.ENTER_NOTIFY_MASK)
+        self.area.connect("draw", self.on_draw)
+        self.area.connect("motion-notify-event", self.on_motion)
+        self.area.connect("leave-notify-event", self.on_leave)
+        self.area.connect("button-press-event", self.on_press)
+        self.area.connect("button-release-event", self.on_release)
+        self.add(self.area)
+        self.connect("size-allocate", lambda *_a: self.update_input())
+        self.connect("realize", lambda *_a: self.update_input())
+
+        self.pointer = None          # pointer position along the dock (None = outside)
+        self.anchor = None           # last pointer position (for the shrink animation)
+        self.pressed = None
+        self.tick_id = 0
+        self.items = []
+        self.last_active = {}        # window id -> time it was last in front
+        self.active_name = None
+        self.icon_theme = Gtk.IconTheme.get_default()
+        self.icon_theme.connect("changed", lambda *_a: self.reload_icons())
+        self.apply_settings()
+        self.toplevels = Toplevels(self.on_windows)
+        self.trash_monitor = None
+        self.watch_trash()
+        Gio.AppInfoMonitor.get().connect("changed", lambda *_a: self.rebuild())
+
+    # ------------------------------------------------------------- settings
+    def apply_settings(self):
+        self.cfg = load_settings()
+        self.dark = appearance("KIWI_STYLE", "dark") != "light"
+        self.reduce_motion = appearance("KIWI_MOTION", "full") == "reduced"
+        self.size = SIZES[self.cfg["size"]]
+        self.mag = MAGNIFY if self.cfg.get("magnification", True) else 1.0
+        self.gap = round(self.size * GAP_RATIO)
+        self.thick = self.size + 2 * PAD + 4                     # glass thickness (room for the dots)
+        pos = self.cfg["position"]
+        self.vertical = pos != "bottom"
+        edges = {"bottom": GtkLayerShell.Edge.BOTTOM, "left": GtkLayerShell.Edge.LEFT,
+                 "right": GtkLayerShell.Edge.RIGHT}
+        for e in (GtkLayerShell.Edge.TOP, GtkLayerShell.Edge.BOTTOM, GtkLayerShell.Edge.LEFT,
+                  GtkLayerShell.Edge.RIGHT):
+            GtkLayerShell.set_anchor(self, e, False)
+        GtkLayerShell.set_anchor(self, edges[pos], True)
+        if self.vertical:
+            GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.TOP, True)
+            GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.BOTTOM, True)
+        else:
+            GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.LEFT, True)
+            GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.RIGHT, True)
+        self.position = pos
+        GtkLayerShell.set_exclusive_zone(self, EDGE + self.thick)
+        cross = EDGE + self.thick + round(self.size * (self.mag - 1)) + (TIP if not self.vertical else 190)
+        if self.vertical:
+            self.set_size_request(cross, -1)
+        else:
+            self.set_size_request(-1, cross)
+        self.cross = cross
+        for it in self.items:
+            it.icon = None
+        self.rebuild()
+
+    def reload(self):
+        self.apply_settings()
+        self.queue_draw()
+
+    def reload_icons(self):
+        for it in self.items:
+            it.icon = None
+        self.queue_draw()
+
+    def watch_trash(self):
+        os.makedirs(os.path.join(TRASH, "files"), exist_ok=True)
+        f = Gio.File.new_for_path(os.path.join(TRASH, "files"))
+        try:
+            self.trash_monitor = f.monitor_directory(Gio.FileMonitorFlags.NONE, None)
+            self.trash_monitor.connect("changed", lambda *_a: self.on_trash_changed())
+        except GLib.Error:
+            pass
+        self.trash_was_full = trash_full()
+
+    def on_trash_changed(self):
+        full = trash_full()
+        if full != self.trash_was_full:
+            self.trash_was_full = full
+            for it in self.items:
+                if it.kind == "trash":
+                    it.icon = None
+            self.queue_draw()
+
+    # ---------------------------------------------------------------- items
+    def rebuild(self):
+        old = {(it.kind, it.key): it for it in self.items}
+
+        def get(kind, key, info=None):
+            it = old.get((kind, key)) or Item(kind, key, info)
+            if info is not None:
+                it.info = info
+            it.windows = []
+            it.pinned = False
+            return it
+
+        items = [get("launchpad", "launchpad")]
+        by_key = {}
+        for app in self.cfg["apps"]:
+            try:
+                info = Gio.DesktopAppInfo.new(app + ".desktop")
+            except TypeError:
+                info = None
+            if not info:
+                continue
+            it = get("app", app, info)
+            it.pinned = True
+            items.append(it)
+            by_key[app] = it
+        windows = sorted(self.toplevels.windows.values(), key=lambda w: w.order) \
+            if getattr(self, "toplevels", None) else []
+        for w in windows:
+            if w.app_id in ("kiwi-dock", "") and not w.title:
+                continue
+            info, key = find_app(w.app_id)
+            it = by_key.get(key)
+            if it is None:
+                it = get("app", key, info)
+                items.append(it)
+                by_key[key] = it
+            it.windows.append(w)
+            if w.active:
+                self.last_active[w.id] = time.monotonic()
+            if it.bounce_until:
+                it.bounce_until = min(it.bounce_until, time.monotonic() + 0.35)
+        items.append(get("trash", "trash"))
+        self.items = items
+        self.update_active_name()
+        self.update_input()
+        self.queue_draw()
+
+    def on_windows(self):
+        self.rebuild()
+
+    def update_active_name(self):
+        name = tr("Desktop")
+        for it in self.items:
+            if any(w.active for w in it.windows):
+                name = it.name
+                break
+        if name != self.active_name:
+            self.active_name = name
+            try:
+                with open(ACTIVE_FILE + ".tmp", "w") as f:
+                    f.write(name + "\n")
+                os.replace(ACTIVE_FILE + ".tmp", ACTIVE_FILE)
+            except OSError:
+                pass
+            signal_waybar()
+
+    # ---------------------------------------------------------------- icons
+    def icon_for(self, it):
+        if it.icon is not None:
+            return it.icon
+        px = math.ceil(self.size * self.mag)
+        sf = self.get_scale_factor()
+        names = []
+        gicon = None
+        if it.kind == "launchpad":
+            names = ["kiwi-launchpad", "view-app-grid-symbolic"]
+        elif it.kind == "trash":
+            names = ["kiwi-trash-full" if trash_full() else "kiwi-trash", "user-trash"]
+        elif it.info and it.info.get_icon():
+            gicon = it.info.get_icon()
+        else:
+            names = [it.key, it.key.lower(), "application-x-executable"]
+        pb = None
+        flags = Gtk.IconLookupFlags.FORCE_SIZE
+        try:
+            if gicon is not None:
+                info = self.icon_theme.lookup_by_gicon_for_scale(gicon, px, sf, flags)
+                pb = info.load_icon() if info else None
+            if pb is None:
+                for n in names + ["application-x-executable"]:
+                    info = self.icon_theme.lookup_icon_for_scale(n, px, sf, flags)
+                    if info:
+                        pb = info.load_icon()
+                        break
+        except GLib.Error:
+            pb = None
+        if pb is None:
+            pb = GdkPixbuf.Pixbuf.new(GdkPixbuf.Colorspace.RGB, True, 8, px * sf, px * sf)
+            pb.fill(0)
+        it.icon = Gdk.cairo_surface_create_from_pixbuf(pb, sf, None)
+        it.icon_px = pb.get_width() / sf
+        return it.icon
+
+    # --------------------------------------------------------------- layout
+    def length(self):
+        alloc = self.get_allocation()
+        return alloc.height if self.vertical else alloc.width
+
+    def base_layout(self):
+        """Centre of each icon along the dock, without magnification."""
+        n = len(self.items)
+        step = self.size + self.gap
+        total = n * self.size + (n - 1) * self.gap + self.sep_room()
+        start = (self.length() - total) / 2 + self.size / 2
+        out, pos = [], start
+        for i, it in enumerate(self.items):
+            if it.kind == "trash":
+                pos += self.sep_room()
+            out.append(pos)
+            pos += step
+        return out
+
+    def sep_room(self):
+        return self.gap + 1
+
+    def layout(self):
+        """(centre, size) of each icon with the current magnification."""
+        base = self.base_layout()
+        sizes = [self.size * it.scale for it in self.items]
+        # lay the icons out side by side, then keep the icon under the pointer in place
+        centres, pos = [], 0.0
+        for i, s in enumerate(sizes):
+            if i:
+                pos += sizes[i - 1] / 2 + self.gap + s / 2
+                if self.items[i].kind == "trash":
+                    pos += self.sep_room()
+            centres.append(pos)
+        grow = sum(sizes) - self.size * len(sizes)
+        if self.anchor is None or grow < 0.5:
+            shift = base[0] - centres[0] - grow / 2
+        else:
+            # the base slot under the pointer stays under the pointer
+            a = self.anchor
+            i0 = min(range(len(base)), key=lambda i: abs(base[i] - a))
+            frac = (a - base[i0]) / self.size
+            want = a - frac * sizes[i0]
+            shift = want - centres[i0]
+            # never let the dock slide sideways more than needed
+            lo = base[0] - centres[0] - grow
+            hi = base[0] - centres[0]
+            shift = max(lo, min(hi, shift))
+        return [(c + shift, s) for c, s in zip(centres, sizes)]
+
+    def glass_rect(self, lay=None):
+        """Glass shelf as (u0, u1) along the dock."""
+        lay = lay or self.layout()
+        u0 = lay[0][0] - lay[0][1] / 2 - PAD - 2
+        u1 = lay[-1][0] + lay[-1][1] / 2 + PAD + 2
+        return u0, u1
+
+    def to_xy(self, u, v):
+        """(u along the dock, v away from the screen edge) -> widget x, y."""
+        alloc = self.get_allocation()
+        if self.position == "bottom":
+            return u, alloc.height - v
+        if self.position == "left":
+            return v, u
+        return alloc.width - v, u
+
+    def rect(self, u0, u1, v0, v1):
+        x0, y0 = self.to_xy(u0, v0)
+        x1, y1 = self.to_xy(u1, v1)
+        return min(x0, x1), min(y0, y1), abs(x1 - x0), abs(y1 - y0)
+
+    def update_input(self):
+        win = self.get_window()
+        if not win or not self.items:
+            return
+        u0, u1 = self.glass_rect(self.layout())
+        reach = EDGE + self.thick
+        if self.pointer is not None:
+            reach += self.size * (self.mag - 1)
+        x, y, w, h = self.rect(u0, u1, 0, reach)
+        region = cairo.Region(cairo.RectangleInt(int(x), int(y), int(math.ceil(w)), int(math.ceil(h))))
+        win.input_shape_combine_region(region, 0, 0)
+
+    # -------------------------------------------------------------- drawing
+    def colors(self):
+        if self.dark:
+            return {"top": (0.20, 0.22, 0.27, 0.62), "bottom": (0.11, 0.12, 0.15, 0.70),
+                    "rim": (1, 1, 1, 0.16), "shine": (1, 1, 1, 0.14), "shadow": (0, 0, 0, 0.05),
+                    "dot": (0.92, 0.94, 0.97, 0.9), "sep": (1, 1, 1, 0.16),
+                    "tip_bg": (0.14, 0.15, 0.19, 0.88), "tip_fg": (0.95, 0.96, 0.98, 1)}
+        return {"top": (1, 1, 1, 0.58), "bottom": (0.93, 0.95, 0.98, 0.50),
+                "rim": (1, 1, 1, 0.75), "shine": (1, 1, 1, 0.55), "shadow": (0.05, 0.1, 0.2, 0.045),
+                "dot": (0.10, 0.12, 0.16, 0.75), "sep": (0, 0, 0, 0.14),
+                "tip_bg": (0.98, 0.98, 0.99, 0.92), "tip_fg": (0.08, 0.09, 0.11, 1)}
+
+    def on_draw(self, _w, cr):
+        cr.set_operator(cairo.OPERATOR_SOURCE)
+        cr.set_source_rgba(0, 0, 0, 0)
+        cr.paint()
+        cr.set_operator(cairo.OPERATOR_OVER)
+        if not self.items:
+            return False
+        c = self.colors()
+        lay = self.layout()
+        u0, u1 = self.glass_rect(lay)
+        x, y, w, h = self.rect(u0, u1, EDGE, EDGE + self.thick)
+        radius = min(w, h) * 0.34
+
+        # soft shadow: a few growing, faint outlines (cheap, no blur)
+        for i in range(1, 9):
+            rounded(cr, x - i, y - i + (2 if not self.vertical else 0), w + 2 * i, h + 2 * i, radius + i)
+            cr.set_source_rgba(*c["shadow"][:3], c["shadow"][3] * (1 - i / 9))
+            cr.fill()
+        # glass body
+        rounded(cr, x, y, w, h, radius)
+        g = cairo.LinearGradient(x, y, x, y + h) if not self.vertical else cairo.LinearGradient(x, y, x + w, y)
+        g.add_color_stop_rgba(0, *c["top"])
+        g.add_color_stop_rgba(1, *c["bottom"])
+        cr.set_source(g)
+        cr.fill_preserve()
+        cr.set_line_width(1)
+        cr.set_source_rgba(*c["rim"])
+        cr.stroke()
+        # light catching the top edge
+        rounded(cr, x + 1.5, y + 1.5, w - 3, h - 3, radius - 1.5)
+        sh = cairo.LinearGradient(x, y, x, y + h * 0.5)
+        sh.add_color_stop_rgba(0, *c["shine"])
+        sh.add_color_stop_rgba(1, *c["shine"][:3], 0)
+        cr.set_source(sh)
+        cr.stroke()
+
+        now = time.monotonic()
+        hovered = self.hit(self.pointer, lay) if self.pointer is not None else None
+        for i, (it, (cu, s)) in enumerate(zip(self.items, lay)):
+            if it.kind == "trash":
+                prev = lay[i - 1]
+                su = (prev[0] + prev[1] / 2 + cu - s / 2) / 2
+                sx, sy, sw, shh = self.rect(su - 0.5, su + 0.5, EDGE + PAD + 6, EDGE + self.thick - PAD - 6)
+                cr.set_source_rgba(*c["sep"])
+                cr.rectangle(sx, sy, max(sw, 1), max(shh, 1))
+                cr.fill()
+            lift = 0.0
+            if it.bounce_until > now:
+                t = now - it.bounce_start
+                lift = abs(math.sin(t * math.pi * 2.4)) * self.size * 0.32
+            v_icon = EDGE + PAD + 4 + lift
+            ix, iy, iw, ih = self.rect(cu - s / 2, cu + s / 2, v_icon, v_icon + s)
+            surf = self.icon_for(it)
+            cr.save()
+            cr.translate(ix, iy)
+            k = s / it.icon_px
+            cr.scale(k, k)
+            cr.set_source_surface(surf, 0, 0)
+            cr.get_source().set_filter(cairo.FILTER_GOOD)
+            if self.pressed is it:
+                cr.paint_with_alpha(0.65)
+            else:
+                cr.paint()
+            cr.restore()
+            if it.windows:
+                du = cu
+                dx, dy = self.to_xy(du, EDGE + 4.5)
+                cr.arc(dx, dy, 2.2, 0, 2 * math.pi)
+                cr.set_source_rgba(*c["dot"])
+                cr.fill()
+        if hovered is not None and self.pressed is None:
+            self.draw_tip(cr, self.items[hovered], lay[hovered], c)
+        return False
+
+    def draw_tip(self, cr, it, slot, c):
+        cu, s = slot
+        layout = PangoCairo.create_layout(cr)
+        layout.set_font_description(Pango.FontDescription("Inter 10"))
+        layout.set_text(it.name, -1)
+        tw, th = layout.get_pixel_size()
+        pw, ph = tw + 20, th + 10
+        top_v = EDGE + PAD + 4 + s + 10
+        if self.vertical:
+            v0 = top_v
+            x, y = self.to_xy(cu, v0)
+            if self.position == "left":
+                bx, by = x, y - ph / 2
+            else:
+                bx, by = x - pw, y - ph / 2
+        else:
+            x, y = self.to_xy(cu, top_v)
+            bx, by = x - pw / 2, y - ph
+            alloc = self.get_allocation()
+            bx = max(4, min(alloc.width - pw - 4, bx))
+        rounded(cr, bx, by, pw, ph, ph / 2)
+        cr.set_source_rgba(*c["tip_bg"])
+        cr.fill_preserve()
+        cr.set_source_rgba(*c["rim"][:3], 0.25 if self.dark else 0.9)
+        cr.set_line_width(1)
+        cr.stroke()
+        cr.move_to(bx + 10, by + 5)
+        cr.set_source_rgba(*c["tip_fg"])
+        PangoCairo.show_layout(cr, layout)
+
+    # ------------------------------------------------------------- pointer
+    def along(self, event):
+        return event.y if self.vertical else event.x
+
+    def hit(self, u, lay=None):
+        lay = lay or self.layout()
+        for i, (cu, s) in enumerate(lay):
+            if abs(u - cu) <= (s + self.gap) / 2:
+                return i
+        return None
+
+    def targets(self):
+        out = []
+        if self.pointer is None or self.mag <= 1.0:
+            return [1.0] * len(self.items)
+        base = self.base_layout()
+        reach = (self.size + self.gap) * 2.6
+        for b in base:
+            d = abs(self.pointer - b)
+            f = (math.cos(math.pi * d / reach) + 1) / 2 if d < reach else 0.0
+            out.append(1.0 + (self.mag - 1.0) * f)
+        return out
+
+    def on_motion(self, _w, event):
+        self.pointer = self.along(event)
+        self.anchor = self.pointer
+        self.animate()
+        return True
+
+    def on_leave(self, _w, event):
+        if event.detail == Gdk.NotifyType.INFERIOR:
+            return False
+        self.pointer = None
+        self.pressed = None
+        self.animate()
+        return False
+
+    def animate(self):
+        if self.reduce_motion:
+            for it, t in zip(self.items, self.targets()):
+                it.scale = t
+            self.update_input()
+            self.queue_draw()
+            return
+        if not self.tick_id:
+            self.tick_id = GLib.timeout_add(16, self.tick)
+        self.queue_draw()
+
+    def tick(self):
+        moving = False
+        for it, t in zip(self.items, self.targets()):
+            d = t - it.scale
+            if abs(d) > 0.004:
+                it.scale += d * 0.32
+                moving = True
+            else:
+                it.scale = t
+        now = time.monotonic()
+        if any(it.bounce_until > now for it in self.items):
+            moving = True
+        if self.pointer is None and all(abs(it.scale - 1) < 0.004 for it in self.items):
+            self.anchor = None
+        self.update_input()
+        self.queue_draw()
+        if not moving:
+            self.tick_id = 0
+            return False
+        return True
+
+    def on_press(self, _w, event):
+        if event.type != Gdk.EventType.BUTTON_PRESS:
+            return True
+        i = self.hit(self.along(event))
+        if i is None:
+            return True
+        it = self.items[i]
+        if event.button == 3:
+            self.menu(it, event)
+            return True
+        self.pressed = it
+        self.queue_draw()
+        return True
+
+    def on_release(self, _w, event):
+        it, self.pressed = self.pressed, None
+        self.queue_draw()
+        if it is None or event.button not in (1, 2):
+            return True
+        i = self.hit(self.along(event))
+        if i is None or self.items[i] is not it:
+            return True
+        if event.button == 2 and it.kind == "app":
+            self.launch(it)
+        else:
+            self.activate(it)
+        return True
+
+    # -------------------------------------------------------------- actions
+    def activate(self, it):
+        if it.kind == "launchpad":
+            spawn("kiwi-menu")
+        elif it.kind == "trash":
+            self.open_trash()
+        elif not it.windows:
+            self.launch(it)
+        else:
+            front = [w for w in it.windows if w.active]
+            if front and len(it.windows) == 1:
+                self.toplevels.minimize(front[0])
+            elif front:
+                # several windows: bring the next one to the front
+                ws = sorted(it.windows, key=lambda w: self.last_active.get(w.id, 0))
+                self.toplevels.activate(ws[0])
+            else:
+                w = max(it.windows, key=lambda w: self.last_active.get(w.id, w.order * 1e-9))
+                self.toplevels.activate(w)
+
+    def launch(self, it):
+        if not it.info:
+            return
+        try:
+            ctx = Gdk.Display.get_default().get_app_launch_context()
+            it.info.launch([], ctx)
+        except GLib.Error:
+            return
+        if not self.reduce_motion:
+            it.bounce_start = time.monotonic()
+            it.bounce_until = it.bounce_start + 2.5
+            self.animate()
+
+    def open_trash(self):
+        spawn("kiwi-files", "--trash")
+
+    def menu(self, it, event):
+        m = Gtk.Menu()
+
+        def add(label, cb, *args, sensitive=True):
+            mi = Gtk.MenuItem(label=label)
+            mi.set_sensitive(sensitive)
+            mi.connect("activate", lambda *_a: cb(*args))
+            m.append(mi)
+            return mi
+
+        if it.kind == "trash":
+            add(tr("Open"), self.open_trash)
+            add(tr("Empty Trash"), self.empty_trash, sensitive=trash_full())
+        elif it.kind == "launchpad":
+            add(tr("Open"), spawn, "kiwi-menu")
+            add(tr("Dock Settings…"), spawn, "kiwi-settings", "--page", "dock")
+        else:
+            if len(it.windows) > 1:
+                for w in sorted(it.windows, key=lambda w: w.order):
+                    add((w.title or it.name)[:48], self.toplevels.activate, w)
+                m.append(Gtk.SeparatorMenuItem())
+            if it.info:
+                add(tr("New Window") if it.windows else tr("Open"), self.launch, it)
+            if it.info:
+                keep = Gtk.CheckMenuItem(label=tr("Keep in Dock"))
+                keep.set_active(it.pinned)
+                keep.connect("toggled", lambda mi: self.set_pinned(it, mi.get_active()))
+                m.append(keep)
+            if it.windows:
+                m.append(Gtk.SeparatorMenuItem())
+                add(tr("Quit"), self.quit_app, it)
+        m.show_all()
+        m.attach_to_widget(self.area, None)
+        # open the menu next to the icon, on the side away from the screen edge
+        lay = self.layout()
+        i = self.items.index(it)
+        cu, s = lay[i]
+        x, y, w, h = self.rect(cu - s / 2, cu + s / 2, EDGE, EDGE + self.thick + 6)
+        r = Gdk.Rectangle()
+        r.x, r.y, r.width, r.height = int(x), int(y), int(w), int(h)
+        side = {"bottom": (Gdk.Gravity.NORTH, Gdk.Gravity.SOUTH),
+                "left": (Gdk.Gravity.EAST, Gdk.Gravity.WEST),
+                "right": (Gdk.Gravity.WEST, Gdk.Gravity.EAST)}[self.position]
+        m.popup_at_rect(self.get_window(), r, side[0], side[1], event)
+
+    def set_pinned(self, it, pinned):
+        apps = list(self.cfg["apps"])
+        if pinned and it.key not in apps:
+            apps.append(it.key)
+        elif not pinned and it.key in apps:
+            apps.remove(it.key)
+        self.cfg["apps"] = apps
+        save_apps(apps)
+        self.rebuild()
+
+    def quit_app(self, it):
+        for w in list(it.windows):
+            self.toplevels.close(w)
+
+    def empty_trash(self):
+        spawn("kiwi-files", "--empty-trash")
+
+
+def signal_waybar():
+    """Ask the top bar to re-read the active app name (signal 10, no extra process)."""
+    uid = os.getuid()
+    for pid in os.listdir("/proc"):
+        if not pid.isdigit():
+            continue
+        try:
+            with open(f"/proc/{pid}/comm") as f:
+                if f.read().strip() != "waybar":
+                    continue
+            if os.stat(f"/proc/{pid}").st_uid == uid:
+                os.kill(int(pid), signal.SIGRTMIN + 10)
+        except OSError:
+            pass
+
+
+def spawn(*argv):
+    """Start a program in the background (GLib reaps it: no zombies)."""
+    try:
+        GLib.spawn_async(list(argv), flags=GLib.SpawnFlags.SEARCH_PATH | GLib.SpawnFlags.STDOUT_TO_DEV_NULL
+                         | GLib.SpawnFlags.STDERR_TO_DEV_NULL)
+    except GLib.Error:
+        pass
+
+
+def main():
+    pidfile = os.path.join(RUNTIME, "kiwi-dock.pid")
+    try:
+        old = int(open(pidfile).read())
+        os.kill(old, 0)
+        with open(f"/proc/{old}/cmdline", "rb") as f:
+            if b"kiwi-dock" in f.read():
+                print("kiwi-dock is already running", file=sys.stderr)
+                return 0
+    except (OSError, ValueError):
+        pass
+    with open(pidfile, "w") as f:
+        f.write(str(os.getpid()))
+    Gtk.init(sys.argv)
+    dock = Dock()
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, lambda: dock.reload() or True)
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: Gtk.main_quit() or False)
+    dock.show_all()
+    Gtk.main()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

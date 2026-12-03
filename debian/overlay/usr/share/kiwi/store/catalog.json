@@ -99,7 +99,7 @@
      "fr": "Rallye sur terre, neige et sable : battez le chrono de point de passage en point de passage."},
     {"id": "speed-dreams", "name": "Speed Dreams", "category": "games", "source": "flathub",
      "ref": "org.speed_dreams.SpeedDreams", "desktop": "org.speed_dreams.SpeedDreams", "size": 210,
-     "needs_3d": true,
+     "needs_3d": true, "retired": true,
      "en": "Car racing on real circuits, from karts to Formula 1, against the computer.",
      "fr": "Course automobile sur de vrais circuits, du kart à la Formule 1, contre l’ordinateur."},
     {"id": "gnome-2048", "name": "2048", "category": "games", "source": "debian",

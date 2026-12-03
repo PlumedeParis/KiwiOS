@@ -414,7 +414,7 @@ def waybar_config(pinned=PINNED):
         "custom/volume": {"exec": "kiwi-volume status", "return-type": "json", "interval": 30, "signal": 8,
                           "format": "{}", "on-click": "kiwi-volume mute", "on-scroll-up": "kiwi-volume up",
                           "on-scroll-down": "kiwi-volume down", "on-click-right": "kiwi-settings --page sound"},
-        "clock": {"format": "{:%H:%M\n%e %b %Y}", "justify": "center",
+        "clock": {"format": "{:L%H:%M\n%e %b %Y}", "justify": "center",
                   "tooltip-format": "<tt>{calendar}</tt>",
                   "calendar": {"mode": "month", "format": {"today": "<b><u>{}</u></b>"}}},
     }
@@ -685,6 +685,318 @@ KIWIOS_PSPLASH_BAR_BG = {c(PAL['gray-800'])}
 """
 
 
+# ================================================================ Kiwi OS 2 glass
+# Kiwi OS 2 (debian/overlay) uses a lighter, glassier look: a translucent top
+# bar, the Kiwi Dock, rounded windows with traffic-light buttons and shadows.
+# The files below replace the shared (Lite) ones in the Kiwi OS 2 image.
+TRAFFIC = {"close": "#FF5F57", "iconify": "#FEBC2E", "max": "#28C840"}
+TRAFFIC_RIM = {"close": "#E0443E", "iconify": "#DEA123", "max": "#1AAB29"}
+
+
+def glass_roles(v):
+    """Window colours for Kiwi OS 2: a touch lighter chrome, like frosted glass."""
+    r = roles(v)
+    if v == "dark":
+        r.update({"chrome": "#24272E", "bg": "#1C1E23", "view": "#1C1E23", "surface": "#24272E",
+                  "surface-alt": "#2C3038", "hover": "#30343C", "elevated": "#2A2D35",
+                  "sidebar": "#22252C", "border": "#363A43"})
+    elif v == "light":
+        r.update({"chrome": "#F2F3F6", "bg": "#FFFFFF", "view": "#FFFFFF", "surface": "#FFFFFF",
+                  "surface-alt": "#ECEEF2", "hover": "#E6E8EE", "elevated": "#FFFFFF",
+                  "sidebar": "#F2F3F6", "border": "#DADDE3"})
+    else:
+        r["sidebar"] = r["chrome"]
+    return r
+
+
+def traffic_svg(kind, state, hover):
+    """Title bar button: a coloured dot (grey when the window is inactive);
+    the symbol appears when the pointer is over it."""
+    if state == "inactive" and not hover:
+        fill, rim = "#8E929B", "#7A7E87"
+        fill_op = "0.55"
+    else:
+        fill, rim, fill_op = TRAFFIC[kind], TRAFFIC_RIM[kind], "1"
+    sym = ""
+    if hover:
+        ink = 'stroke="#4D0000" stroke-opacity="0.7" stroke-width="1.3" stroke-linecap="round" fill="none"'
+        if kind == "close":
+            sym = f'<path d="M7.6 7.6 L12.4 12.4 M12.4 7.6 L7.6 12.4" {ink}/>'
+        elif kind == "iconify":
+            sym = f'<path d="M7 10 H13" {ink.replace("#4D0000", "#5A3A00")}/>'
+        else:
+            sym = '<path d="M7.4 12.6 L7.4 8.6 L11.4 12.6 Z M12.6 7.4 L12.6 11.4 L8.6 7.4 Z" fill="#004D00" fill-opacity="0.7"/>'
+    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20">'
+            f'<circle cx="10" cy="10" r="6" fill="{fill}" fill-opacity="{fill_op}" stroke="{rim}" '
+            f'stroke-opacity="0.6" stroke-width="0.6"/>{sym}</svg>\n')
+
+
+def labwc_themerc_glass(v):
+    r = glass_roles(v)
+    hc = v == "highcontrast"
+    shadow_a = "#00000070" if v == "dark" else "#0000003A"
+    shadow_i = "#00000045" if v == "dark" else "#00000022"
+    return f"""# Kiwi OS 2 window theme for labwc ({v}). {GENERATED}
+border.width: {2 if hc else 1}
+window.titlebar.padding.width: 10
+window.titlebar.padding.height: 6
+window.active.border.color: {r['focus'] if hc else ('#3E434D' if v == 'dark' else '#CDD1D8')}
+window.inactive.border.color: {r['border'] if hc else ('#30343B' if v == 'dark' else '#D9DCE2')}
+window.active.indicator.toggled-keybind.color: {r['accent']}
+window.active.title.bg.color: {r['chrome']}
+window.inactive.title.bg.color: {r['chrome'] if hc else ('#202329' if v == 'dark' else '#F6F7F9')}
+window.active.label.text.color: {r['fg']}
+window.inactive.label.text.color: {r['fg-muted']}
+window.label.text.justify: center
+window.button.width: 20
+window.button.height: 20
+window.button.spacing: 2
+window.button.hover.bg.corner-radius: 10
+window.active.button.unpressed.image.color: {r['fg-secondary']}
+window.inactive.button.unpressed.image.color: {r['fg-muted']}
+window.active.shadow.size: {0 if hc else 28}
+window.inactive.shadow.size: {0 if hc else 16}
+window.active.shadow.color: {shadow_a}
+window.inactive.shadow.color: {shadow_i}
+menu.overlap.x: 0
+menu.border.width: 1
+menu.border.color: {r['border']}
+menu.items.bg.color: {r['elevated']}
+menu.items.text.color: {r['fg']}
+menu.items.active.bg.color: {r['accent']}
+menu.items.active.text.color: {r['accent-fg']}
+menu.items.padding.x: 14
+menu.items.padding.y: 7
+menu.separator.width: 1
+menu.separator.padding.width: 8
+menu.separator.padding.height: 4
+menu.separator.color: {r['border']}
+menu.title.bg.color: {r['elevated']}
+menu.title.text.color: {r['fg-muted']}
+osd.bg.color: {r['elevated']}
+osd.border.color: {r['border']}
+osd.border.width: 1
+osd.label.text.color: {r['fg']}
+osd.window-switcher.width: 50%
+osd.window-switcher.padding: 8
+osd.window-switcher.item.padding.x: 12
+osd.window-switcher.item.padding.y: 8
+osd.window-switcher.item.active.border.width: 2
+"""
+
+
+def gtk_css_glass(v):
+    """GTK 3 theme for Kiwi OS 2: the shared theme plus rounder, softer surfaces
+    and traffic-light title bar buttons."""
+    r = glass_roles(v)
+    hc = v == "highcontrast"
+    base = gtk_css(v)
+    # the shared theme uses roles(); swap in the glass chrome colours
+    for k in ("chrome", "bg", "view", "surface", "surface-alt", "hover", "elevated", "border"):
+        base = base.replace(roles(v)[k] + ";", r[k] + ";").replace(roles(v)[k] + " ", r[k] + " ")
+    dark = v != "light"
+    shadow = "none" if hc else ("0 14px 36px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.25)" if dark
+                                else "0 14px 36px rgba(20, 30, 50, 0.18), 0 2px 6px rgba(20, 30, 50, 0.10)")
+    pop_shadow = "none" if hc else ("0 10px 28px rgba(0, 0, 0, 0.40)" if dark else "0 10px 28px rgba(20, 30, 50, 0.16)")
+    idle = "#4A4E57" if dark else "#D2D5DB"
+    glass = f"""
+/* ================= Kiwi OS 2 glass ================= */
+decoration {{ border-radius: 12px; box-shadow: {shadow}, 0 0 0 1px {rgba('#FFFFFF', 0.10) if dark else rgba('#000000', 0.10)}; }}
+decoration:backdrop {{ box-shadow: {'none' if hc else ('0 8px 22px rgba(0, 0, 0, 0.30)' if dark else '0 8px 22px rgba(20, 30, 50, 0.10)')}, 0 0 0 1px {rgba('#FFFFFF', 0.07) if dark else rgba('#000000', 0.08)}; }}
+.maximized decoration, .tiled decoration, .fullscreen decoration {{ border-radius: 0; }}
+headerbar, .titlebar:not(headerbar) {{ border-radius: 12px 12px 0 0; min-height: 46px; background-color: {r['chrome']};
+  box-shadow: inset 0 1px {rgba('#FFFFFF', 0.06) if dark else rgba('#FFFFFF', 0.9)}; }}
+headerbar:backdrop {{ background-color: {r['chrome']}; }}
+headerbar .title {{ font-weight: 600; font-size: 13px; }}
+messagedialog .titlebar, messagedialog headerbar {{ min-height: 0; padding: 0; border: none;
+  background-color: transparent; box-shadow: none; }}
+
+/* traffic-light window buttons */
+headerbar button.titlebutton, .titlebar button.titlebutton {{
+  min-width: 14px; min-height: 14px; padding: 0; margin: 0 2px; border: none; border-radius: 50%;
+  background-image: none; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12); color: transparent;
+  -gtk-icon-shadow: none; transition: background-color 150ms ease, color 150ms ease;
+}}
+headerbar button.titlebutton image {{ -gtk-icon-transform: scale(0.72); margin: -1px; }}
+headerbar button.titlebutton.close {{ background-color: {TRAFFIC['close']}; }}
+headerbar button.titlebutton.minimize {{ background-color: {TRAFFIC['iconify']}; }}
+headerbar button.titlebutton.maximize {{ background-color: {TRAFFIC['max']}; }}
+headerbar button.titlebutton:hover, headerbar button.titlebutton:hover:backdrop {{ color: rgba(0, 0, 0, 0.62); }}
+headerbar button.titlebutton:hover:backdrop.close {{ background-color: {TRAFFIC['close']}; }}
+headerbar button.titlebutton:hover:backdrop.minimize {{ background-color: {TRAFFIC['iconify']}; }}
+headerbar button.titlebutton:hover:backdrop.maximize {{ background-color: {TRAFFIC['max']}; }}
+headerbar button.titlebutton:active {{ box-shadow: inset 0 0 0 20px rgba(0, 0, 0, 0.18); }}
+headerbar:backdrop button.titlebutton {{ background-color: {idle}; }}
+
+/* rounder controls */
+button, entry, spinbutton:not(.vertical), combobox button {{ border-radius: 8px; }}
+button {{ box-shadow: {'none' if hc else ('0 1px 1px rgba(0, 0, 0, 0.25)' if dark else '0 1px 1px rgba(0, 0, 0, 0.08)')}; transition: background-color 150ms ease, box-shadow 150ms ease; }}
+button.flat, headerbar button:not(.titlebutton), button.image-button.flat {{ box-shadow: none; }}
+button:active {{ box-shadow: none; }}
+button.suggested-action {{ box-shadow: 0 1px 2px {rgba(r['accent'], 0.45)}; }}
+entry:focus, spinbutton:focus {{ box-shadow: 0 0 0 3px {rgba(r['accent'], 0.35)}; border-color: {r['accent']}; }}
+.card {{ border-radius: 12px; }}
+
+/* sidebars */
+stacksidebar, stacksidebar list, .sidebar, placessidebar, placessidebar list {{ background-color: {r['sidebar']}; }}
+stacksidebar row, placessidebar row {{ border-radius: 8px; margin: 1px 8px; padding: 7px 12px; }}
+stacksidebar row:selected, placessidebar row:selected {{ background-color: {rgba(r['accent'], 0.92)}; color: {r['accent-fg']}; }}
+
+/* menus, popovers, tooltips: floating glass */
+menu, .menu, .context-menu {{ border-radius: 10px; padding: 5px; box-shadow: {pop_shadow};
+  background-color: {rgba(r['elevated'], 0.97)}; }}
+popover, popover.background {{ border-radius: 12px; padding: 6px; box-shadow: {pop_shadow};
+  background-color: {rgba(r['elevated'], 0.98)}; }}
+menuitem, modelbutton {{ border-radius: 6px; padding: 5px 10px; }}
+tooltip, tooltip.background {{ border-radius: 8px; background-color: {rgba(r['elevated'], 0.96)}; }}
+
+/* switches like a phone */
+switch {{ min-width: 38px; min-height: 22px; border-radius: 12px; transition: background-color 180ms ease; }}
+switch slider {{ min-width: 18px; min-height: 18px; border-radius: 50%; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); }}
+scale slider {{ min-width: 18px; min-height: 18px; border-radius: 50%; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); border: none; }}
+scale trough, progressbar trough {{ border-radius: 6px; min-height: 5px; }}
+check {{ border-radius: 5px; }}
+
+/* thin overlay scrollbars */
+scrollbar slider {{ min-width: 7px; min-height: 7px; border-radius: 8px; }}
+"""
+    if hc:
+        glass = glass.replace("rgba(0, 0, 0, 0.62)", "#000000")
+    return base + glass
+
+
+def waybar_css_glass(v):
+    """Top bar: one line of translucent glass across the top of the screen."""
+    r = glass_roles(v)
+    hc = v == "highcontrast"
+    dark = v != "light"
+    bg = "#000000" if hc else (rgba("#111318", 0.55) if dark else rgba("#FFFFFF", 0.52))
+    fg = "#FFFFFF" if dark else "#14161A"
+    hover = rgba("#FFFFFF", 0.14) if dark else rgba("#000000", 0.08)
+    line = rgba("#FFFFFF", 0.07) if dark else rgba("#FFFFFF", 0.6)
+    return f"""/* Kiwi OS 2 top bar ({v}). {GENERATED} */
+* {{
+  font-family: "{TYPE['ui']}", "Kiwi Icons", sans-serif;
+  font-size: 13px;
+  font-feature-settings: "tnum";
+  min-height: 0;
+  border: none;
+  border-radius: 0;
+}}
+window#waybar {{
+  background: {bg};
+  color: {fg};
+  border-bottom: {'2px solid #FFFFFF' if hc else '1px solid ' + line};
+}}
+tooltip {{ background: {rgba(r['elevated'], 0.97)}; border: 1px solid {r['border']}; border-radius: 8px; }}
+tooltip label {{ color: {r['fg']}; }}
+
+.modules-left {{ margin-left: 8px; }}
+.modules-right {{ margin-right: 8px; }}
+
+#image.kiwi, #custom-app, #custom-kbd, #custom-network, #custom-volume, #custom-control, #clock {{
+  padding: 0 9px;
+  margin: 3px 1px;
+  border-radius: 7px;
+  color: {fg};
+  transition: background-color 150ms ease;
+}}
+#image.kiwi {{ padding: 0 10px; }}
+#image.kiwi:hover, #custom-kbd:hover, #custom-network:hover, #custom-volume:hover,
+#custom-control:hover, #clock:hover {{ background: {hover}; }}
+#custom-app {{ font-weight: 700; padding-left: 6px; }}
+#custom-network, #custom-volume, #custom-control {{ font-family: "Kiwi Icons", "{TYPE['ui']}"; font-size: 15px; }}
+#custom-kbd {{ font-size: 11px; font-weight: 700; }}
+#clock {{ font-weight: 500; padding: 0 10px; }}
+#custom-network.disconnected, #custom-volume.muted {{ opacity: 0.6; }}
+"""
+
+
+def waybar_config_glass():
+    cfg = {
+        "layer": "top", "position": "top", "height": 30, "spacing": 0,
+        "modules-left": ["image#kiwi", "custom/app"],
+        "modules-center": [],
+        "modules-right": ["custom/kbd", "custom/network", "custom/volume", "custom/control", "clock"],
+        "image#kiwi": {"exec": "kiwi-pin logo", "size": 16, "on-click": "kiwi-control system",
+                       "tooltip": False},
+        "custom/app": {"exec": "kiwi-pin active", "interval": "once", "signal": 10, "format": "{}",
+                       "tooltip": False, "on-click": "kiwi-control system"},
+        "custom/kbd": {"exec": "kiwi-kbd-indicator", "interval": "once", "signal": 9,
+                       "format": "{}", "tooltip": False, "on-click": "kiwi-settings --page keyboard"},
+        "custom/network": {"exec": "kiwi-network-status", "return-type": "json", "interval": 5,
+                           "format": "{}", "on-click": "kiwi-control"},
+        "custom/volume": {"exec": "kiwi-volume status", "return-type": "json", "interval": 30, "signal": 8,
+                          "format": "{}", "on-click": "kiwi-control", "on-scroll-up": "kiwi-volume up",
+                          "on-scroll-down": "kiwi-volume down"},
+        "custom/control": {"exec": "kiwi-pin control-icon", "interval": "once", "format": "{}",
+                           "tooltip": False, "on-click": "kiwi-control"},
+        "clock": {"format": "{:L%a %e %b  %H:%M}", "tooltip-format": "<tt>{calendar}</tt>",
+                  "calendar": {"mode": "month", "format": {"today": "<b><u>{}</u></b>"}}},
+    }
+    return f"// Kiwi OS 2 top bar. {GENERATED}\n" + json.dumps(cfg, indent=2, ensure_ascii=False) + "\n"
+
+
+def mako_config(v):
+    r = glass_roles(v)
+    hc = v == "highcontrast"
+    return f"""# Kiwi OS 2 notifications ({v}). {GENERATED}
+font={TYPE['ui']} 10
+width=360
+height=160
+margin=10
+padding=14
+border-size={2 if hc else 1}
+border-radius=14
+icons=1
+max-icon-size=40
+default-timeout=6000
+anchor=top-right
+outer-margin=36,0,0,0
+background-color={r['elevated']}F2
+text-color={r['fg']}
+border-color={r['border'] if not hc else '#FFFFFF'}
+progress-color=over {r['accent']}
+
+[urgency=critical]
+default-timeout=0
+border-color={r['error']}
+
+[mode=do-not-disturb]
+invisible=1
+"""
+
+
+def write_glass():
+    """Kiwi OS 2 files, written under debian/overlay."""
+    global ACCENT
+    th = os.path.join(FULL, "usr/share/themes")
+    for ACCENT in ACCENTS:
+        g = gtk_name(ACCENT)
+        write(os.path.join(th, g, "gtk-3.0/gtk.css"), gtk_css_glass("light"))
+        write(os.path.join(th, g, "gtk-3.0/gtk-dark.css"), gtk_css_glass("dark"))
+        for v in ("dark", "light"):
+            write(os.path.join(th, labwc_name(v, ACCENT), "openbox-3/themerc"), labwc_themerc_glass(v))
+            d = os.path.join(FULL, "usr/share/kiwi/theme", accent_dir(v, ACCENT))
+            write(os.path.join(d, "waybar.css"), waybar_css_glass(v))
+    ACCENT = "blue"
+    write(os.path.join(th, "Kiwi-HighContrast/gtk-3.0/gtk.css"), gtk_css_glass("highcontrast"))
+    write(os.path.join(th, "Kiwi-HighContrast/gtk-3.0/gtk-dark.css"), gtk_css_glass("highcontrast"))
+    write(os.path.join(th, "Kiwi-HighContrast/openbox-3/themerc"), labwc_themerc_glass("highcontrast"))
+    write(os.path.join(FULL, "usr/share/kiwi/theme/highcontrast/waybar.css"), waybar_css_glass("highcontrast"))
+    for v in VARIANTS:
+        write(os.path.join(FULL, "usr/share/kiwi/theme", v, "mako"), mako_config(v))
+    # traffic-light buttons, shared by every Kiwi labwc theme through a link
+    btn = os.path.join(FULL, "usr/share/kiwi/theme/buttons")
+    names = {"close": ["close"], "iconify": ["iconify"], "max": ["max", "max_toggled"]}
+    for kind, files in names.items():
+        for f in files:
+            for state in ("active", "inactive"):
+                write(os.path.join(btn, f"{f}-{state}.svg"), traffic_svg(kind, state, False))
+                write(os.path.join(btn, f"{f}_hover-{state}.svg"), traffic_svg(kind, state, True))
+    write(os.path.join(FULL, "etc/xdg/waybar/config.jsonc"), waybar_config_glass())
+
+
 def main():
     global ACCENT
     print("Kiwi OS theme generator")
@@ -715,11 +1027,11 @@ def main():
             sfx = "" if lang == "en" else "-fr"
             write(os.path.join(OVL, f"usr/share/kiwi/start/{v}{sfx}.html"), start_page(v, False, lang))
             write(os.path.join(OVL, f"usr/share/kiwi/start/private-{v}{sfx}.html"), start_page(v, True, lang))
-    write(os.path.join(FULL, "etc/xdg/waybar/config.jsonc"), waybar_config(PINNED_FULL))
     write(os.path.join(FULL, "usr/share/kiwi/start/home.html"), home_page())
     write(os.path.join(EXT, "package/kiwi-apps/src/lib/kiwi_tokens.py"), tokens_py())
     write(os.path.join(EXT, "board/kiwios/grub/themes/kiwi/theme.txt"), grub_theme())
     write(os.path.join(EXT, "board/kiwios/psplash-colors.mk"), psplash_mk())
+    write_glass()
 
 
 if __name__ == "__main__":

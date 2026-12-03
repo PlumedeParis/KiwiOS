@@ -4,6 +4,55 @@ All notable changes to Kiwi OS are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.1.0] - 2026-12-03
+
+Kiwi OS 2 gets a new "glass" desktop, inspired by modern desktop systems but
+with its own design (no third-party logos, fonts or wallpapers). Everything
+that worked before still works. Kiwi OS Lite keeps its taskbar, and also
+gets the new app icons, the Trash in Files and the `kiwi-autoresize` fix.
+
+### Added
+- Top bar: Kiwi menu (About This Kiwi, System Settings, Kiwi Store, Activity
+  Monitor, Restart, Shut Down, Lock Screen, Log Out), the name of the active
+  app, keyboard, network, volume, Control Center and the clock.
+- Dock: floating glass Dock with magnification, a dot under open apps, click
+  to open, hide or bring back an app, a bounce when an app starts, tooltips,
+  right-click menu (windows, Keep in Dock, Quit) and a Trash that shows when
+  it is full. Size, position (bottom, left, right) and magnification in
+  Settings → Desktop & Dock.
+- Launchpad: every app in a big grid, with search (Windows key or
+  Windows+Space).
+- Control Center (Windows+A): network on/off, Do Not Disturb, Dark/Light,
+  screenshot, volume, brightness on laptops, lock, appearance, settings.
+- Notifications (mako) in the same glass style, with Do Not Disturb.
+- Trash in Files: deleting moves files to the Trash; restore them, delete
+  them for good or empty the Trash. Shift+Delete still deletes at once.
+- Settings → Desktop & Dock (size, position, magnification, Reduce motion)
+  and Settings → Notifications (Do Not Disturb).
+- Windows: rounded corners, soft shadows and red/yellow/green buttons on the
+  left, for both the window frames and the Kiwi apps.
+- Colourful app icons and a new Flow wallpaper (dark and light).
+- Automatic graphics choice: the desktop uses the GPU when the virtual machine
+  really has 3D acceleration, and software drawing otherwise; if the GPU mode
+  fails to start, it falls back by itself.
+- Kiwi Store: checks free disk space before installing or updating, explains
+  "disk full" errors, and warns before installing a game that needs 3D
+  acceleration when it is turned off.
+- docs/INSTALL.md: a "Best performance" guide, with VirtualBox's French names.
+
+### Changed
+- Kiwi Store: Speed Dreams is no longer offered (it crashes in most virtual
+  machines). If it is installed, it stays in the Installed tab so you can
+  remove it.
+
+### Fixed
+- The Kiwi apps now use the Kiwi theme in Kiwi OS 2 (GTK 3 read its theme
+  from GSettings, which was left on Adwaita).
+- `kiwi-autoresize` no longer keeps running after logging out (each login
+  added another copy).
+- The window switcher (Alt+Tab) no longer logs an error about an unknown
+  field on labwc 0.8.
+
 ## [2.0.0] - 2026-12-02
 
 Kiwi OS 2 is a new edition based on Debian 13 "trixie" that installs on a

@@ -62,6 +62,7 @@ labwc
 waybar
 fuzzel
 swaybg
+mako-notifier             # notifications (Do Not Disturb in Control Center)
 foot
 greetd
 cage

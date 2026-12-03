@@ -305,6 +305,59 @@ def wp_prism(X, Y, dark, aspect):
     return img
 
 
+
+# Kiwi OS 2 default wallpaper: layered glass sheets with bright edges
+FLOW_WHITE = np.ones(3, np.float32)
+
+
+def flow_sheet(img,X,Y,aspect,curve,edge,mid,deep,alpha,rim,depthk,sheen):
+    c,dc=curve(X)
+    n=np.sqrt(1+(dc*aspect)**2)
+    d=(Y-c)*aspect/n                 # signed distance to the edge (X units), >0 inside
+    aa=1.5/ X.shape[1]
+    inside=smoothstep(-aa,aa,d)
+    t=1-np.exp(-np.maximum(d,0)/depthk)
+    col=np.where((t<0.5)[...,None], mix(edge,mid,(t/0.5)[...,None]), mix(mid,deep,((t-0.5)/0.5)[...,None]))
+    img=mix(img,col,(inside*alpha)[...,None])
+    r=np.exp(-(d/ (2.2/X.shape[1]*1.0+0.0015))**2)
+    img=mix(img,FLOW_WHITE,(r*rim)[...,None])
+    glow=np.exp(-(np.maximum(d,0)/0.012))*inside
+    img=mix(img,FLOW_WHITE,(glow*sheen)[...,None])
+    return img
+
+def flow_curve(y0,a1,f1,p1,a2,f2,p2,tilt):
+    def c(X):
+        v=y0+tilt*(X-0.5)+a1*np.sin(X*f1+p1)+a2*np.sin(X*f2+p2)
+        dv=tilt+a1*f1*np.cos(X*f1+p1)+a2*f2*np.cos(X*f2+p2)
+        return v,dv
+    return c
+
+def wp_flow_render(w, h, dark):
+    ys,xs=np.mgrid[0:h,0:w].astype(np.float32); X=xs/w; Y=ys/h; aspect=h/w
+    if dark:
+        img=mix(rgbf('#0D1330'),rgbf('#04050B'),smoothstep(-0.2,1.1,Y*0.8+X*0.2)[...,None])
+        img=mix(img,rgbf('#22307A'),(np.exp(-(((X-0.80)/0.40)**2+((Y-0.30)/0.35)**2))*0.55)[...,None])
+        img=mix(img,rgbf('#3A1A6E'),(np.exp(-(((X-0.10)/0.30)**2+((Y-0.15)/0.30)**2))*0.35)[...,None])
+        layers=[
+          (flow_curve(0.42,0.10,2.2,3.3,0.03,5.1,1.0,-0.60),'#9E8CFF','#5537C9','#1B1050',0.55,0.30,0.20,0.10),
+          (flow_curve(0.58,0.13,2.0,2.4,0.04,4.3,0.3,-0.45),'#7DB7FF','#2F5BDB','#0A1A5C',0.80,0.55,0.16,0.16),
+          (flow_curve(0.80,0.09,2.6,0.9,0.03,5.7,2.0,-0.30),'#7FE3FF','#167BD6','#062062',0.92,0.65,0.13,0.20),
+        ]
+    else:
+        img=mix(rgbf('#F7F1E3'),rgbf('#DCE8F7'),smoothstep(0,1,X*0.45+Y*0.75)[...,None])
+        img=mix(img,rgbf('#FFFBF2'),(np.exp(-(((X-0.18)/0.40)**2+((Y-0.15)/0.35)**2))*0.7)[...,None])
+        layers=[
+          (flow_curve(0.42,0.10,2.2,3.3,0.03,5.1,1.0,-0.60),'#E6ECFF','#A9BEF5','#6E8FE6',0.55,0.9,0.20,0.25),
+          (flow_curve(0.58,0.13,2.0,2.4,0.04,4.3,0.3,-0.45),'#CFE6FF','#5C98F2','#1D4FC9',0.88,0.95,0.16,0.25),
+          (flow_curve(0.80,0.09,2.6,0.9,0.03,5.7,2.0,-0.30),'#C4F0FF','#2E8AEB','#0B3AA8',0.95,0.95,0.13,0.25),
+        ]
+    for curve,e,m,dp,a,rim,k,sh in layers:
+        img=flow_sheet(img,X,Y,aspect,curve,rgbf(e),rgbf(m),rgbf(dp),a,rim,k,sh)
+    rng=np.random.default_rng(7)
+    img=img+rng.standard_normal((h,w,1)).astype(np.float32)*(0.006 if dark else 0.004)
+    return img
+
+
 WALLPAPERS = ["slate", "contour", "grid", "arcs", "dune", "prism"]
 
 
@@ -346,6 +399,14 @@ def make_wallpapers():
             run("convert", os.path.join(out_sys, f"{name}-{v}-1080p.jpg"), "-resize", "320x180",
                 "-strip", "-quality", "85", prev)
     shutil.copy(os.path.join(out_art, "slate-dark-preview.jpg"), os.path.join(out_art, "default-preview.jpg"))
+    # Kiwi OS 2 only
+    out_full = os.path.join(ROOT, "debian", "overlay", "usr/share/backgrounds/kiwi")
+    for dark in (True, False):
+        v = "dark" if dark else "light"
+        for w, h, tag in ((1920, 1080, "1080p"), (3840, 2160, "4k")):
+            save_jpeg(wp_flow_render(w, h, dark), os.path.join(out_full, f"flow-{v}-{tag}.jpg"), 88 if tag == "4k" else 90)
+        run("convert", os.path.join(out_full, f"flow-{v}-1080p.jpg"), "-resize", "320x180",
+            "-strip", "-quality", "85", os.path.join(out_art, f"flow-{v}-preview.jpg"))
 
 
 # =========================================================================== icons
@@ -355,9 +416,23 @@ LUCIDE_GLYPHS = {
     "kiwi-terminal": "square-terminal", "kiwi-browser": "globe",
     "kiwi-browser-private": "shield", "kiwi-screenshot": "camera", "kiwi-store": "shopping-bag",
 }
+# Kiwi OS 2 icon colours: (gradient top, gradient bottom, glyph colour)
+ICON_COLOURS = {
+    "kiwi-files": ("#6CC7FF", "#1C74F0", "#FFFFFF"),
+    "kiwi-edit": ("#FFE58A", "#FFBE2E", "#5C4300"),
+    "kiwi-view": ("#4FE0B0", "#0E9C8F", "#FFFFFF"),
+    "kiwi-calc": ("#FFB547", "#F26B1D", "#FFFFFF"),
+    "kiwi-monitor": ("#3B414C", "#15181D", "#4CE08A"),
+    "kiwi-settings": ("#B9C0CB", "#6A7280", "#FFFFFF"),
+    "kiwi-terminal": ("#454B57", "#121417", "#FFFFFF"),
+    "kiwi-browser": ("#58D2FF", "#1F6BF0", "#FFFFFF"),
+    "kiwi-browser-private": ("#A585FF", "#5A35D0", "#FFFFFF"),
+    "kiwi-screenshot": ("#FF7AB8", "#B4329E", "#FFFFFF"),
+    "kiwi-store": ("#45B6FF", "#1452F0", "#FFFFFF"),
+}
 PANEL_GLYPHS = ["layout-grid", "wifi", "wifi-off", "ethernet-port", "unplug", "volume-2", "volume-1",
                 "volume-x", "volume", "power", "lock", "log-out", "rotate-ccw", "keyboard", "search",
-                "chevron-down", "settings", "bell-off"]
+                "chevron-down", "settings", "bell-off", "toggle-right"]
 
 
 def lucide():
@@ -369,21 +444,89 @@ def lucide_svg(t, name):
     return t.extractfile(f"package/icons/{name}.svg").read().decode()
 
 
-def app_icon(glyph_svg, accent=False):
-    import re
-    inner = re.search(r"<svg[^>]*>(.*)</svg>", glyph_svg, re.S).group(1)
-    top, bottom = (C("blue-400"), C("blue-600")) if accent else (C("gray-600"), C("gray-800"))
+TILE_DEFS = """
+    <filter id="drop" x="-20%" y="-20%" width="140%" height="150%">
+      <feGaussianBlur stdDeviation="1.3"/>
+    </filter>
+    <linearGradient id="gloss" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.30"/>
+      <stop offset="0.48" stop-color="#FFFFFF" stop-opacity="0.07"/>
+      <stop offset="0.62" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.55"/>
+      <stop offset="0.4" stop-color="#FFFFFF" stop-opacity="0.10"/>
+      <stop offset="1" stop-color="#000000" stop-opacity="0.18"/>
+    </linearGradient>"""
+
+
+def tile_svg(top, bottom, content, title=""):
+    """Kiwi OS 2 app tile: rounded square with a colour gradient, a soft glass
+    highlight on the upper half, a light rim and a small drop shadow."""
     return f"""<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
   <defs>
     <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0" stop-color="{top}"/>
       <stop offset="1" stop-color="{bottom}"/>
-    </linearGradient>
+    </linearGradient>{TILE_DEFS}
   </defs>
-  <rect x="4" y="4" width="56" height="56" rx="13" fill="url(#tile)"/>
-  <rect x="4.5" y="4.5" width="55" height="55" rx="12.5" fill="none" stroke="#FFFFFF" stroke-opacity="0.10"/>
-  <g transform="translate(14 14) scale(1.5)" fill="none" stroke="#FFFFFF" stroke-width="1.6"
-     stroke-linecap="round" stroke-linejoin="round">{inner}</g>
+  <rect x="5" y="6.5" width="54" height="54" rx="13" fill="#000000" opacity="0.30" filter="url(#drop)"/>
+  <rect x="5" y="5" width="54" height="54" rx="13" fill="url(#tile)"/>
+  <rect x="5" y="5" width="54" height="54" rx="13" fill="url(#gloss)"/>
+  <rect x="5.5" y="5.5" width="53" height="53" rx="12.5" fill="none" stroke="url(#rim)"/>
+{content}
+</svg>
+"""
+
+
+def app_icon(glyph_svg, colours=("#5E6570", "#22272D", "#FFFFFF")):
+    import re
+    inner = re.search(r"<svg[^>]*>(.*)</svg>", glyph_svg, re.S).group(1)
+    top, bottom, ink = colours
+    glyph = f"""  <g transform="translate(14.6 14.6) scale(1.45)" fill="none" stroke="{ink}" stroke-width="1.75"
+     stroke-linecap="round" stroke-linejoin="round">{inner}</g>"""
+    return tile_svg(top, bottom, glyph)
+
+
+def launchpad_icon():
+    """3 x 3 grid of colourful rounded squares on a dark glass tile."""
+    cols = ["#FF6B6B", "#FFB547", "#FFE066", "#4CE08A", "#4FD1E0", "#5AA9FF",
+            "#8B7BFF", "#D57BFF", "#FF7AB8"]
+    cells = []
+    for i, c in enumerate(cols):
+        x = 16.5 + (i % 3) * 11
+        y = 16.5 + (i // 3) * 11
+        cells.append(f'  <rect x="{x}" y="{y}" width="9" height="9" rx="2.6" fill="{c}"/>')
+    return tile_svg("#4A5060", "#1A1D24", "\n".join(cells))
+
+
+def trash_icon(full=False):
+    """A frosted glass bin (not a tile), like a real object on the dock."""
+    papers = ""
+    if full:
+        papers = """  <path d="M20 22 L26 13 L33 17 L30 23 Z" fill="#FFFFFF" stroke="#C8CFD9" stroke-width="0.8"/>
+  <path d="M30 21 L37 11 L45 16 L41 23 Z" fill="#F4F6FA" stroke="#C8CFD9" stroke-width="0.8"/>
+  <path d="M25 22 Q32 15 40 22 Z" fill="#E7ECF3" stroke="#C8CFD9" stroke-width="0.8"/>"""
+    ribs = "".join(f'<path d="M{x} 27 L{x + (x - 32) * 0.08:.2f} 55" stroke="#FFFFFF" stroke-opacity="0.45" stroke-width="1.6" stroke-linecap="round"/>'
+                   for x in (22, 27, 32, 37, 42))
+    return f"""<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="body" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#C9D2DE" stop-opacity="0.85"/>
+      <stop offset="0.45" stop-color="#F4F7FB" stop-opacity="0.92"/>
+      <stop offset="1" stop-color="#AEB8C6" stop-opacity="0.85"/>
+    </linearGradient>
+    <linearGradient id="lid" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#C3CCD8"/>
+    </linearGradient>
+    <filter id="drop" x="-20%" y="-20%" width="140%" height="150%"><feGaussianBlur stdDeviation="1.3"/></filter>
+  </defs>
+  <ellipse cx="32" cy="58" rx="15" ry="2.6" fill="#000000" opacity="0.28" filter="url(#drop)"/>
+{papers}
+  <path d="M15.5 24 L48.5 24 L45 56 Q44.7 58 42.6 58 L21.4 58 Q19.3 58 19 56 Z" fill="url(#body)" stroke="#8C97A6" stroke-width="0.9"/>
+  {ribs}
+  <rect x="13" y="21" width="38" height="5" rx="2.5" fill="url(#lid)" stroke="#8C97A6" stroke-width="0.9"/>
 </svg>
 """
 
@@ -395,8 +538,11 @@ def make_icons(t):
     for name, glyph in LUCIDE_GLYPHS.items():
         svg = lucide_svg(t, glyph)
         # strip lucide's own attributes, keep children
-        write(os.path.join(out, f"{name}.svg"), app_icon(svg))
+        write(os.path.join(out, f"{name}.svg"), app_icon(svg, ICON_COLOURS[name]))
     write(os.path.join(out, "kiwi-logo.svg"), monogram_svg(64))
+    write(os.path.join(out, "kiwi-launchpad.svg"), launchpad_icon())
+    write(os.path.join(out, "kiwi-trash.svg"), trash_icon(False))
+    write(os.path.join(out, "kiwi-trash-full.svg"), trash_icon(True))
     icons = os.path.join(EXT, "package/kiwi-apps/src/icons")
     shutil.rmtree(icons, ignore_errors=True)
     os.makedirs(os.path.join(icons, "scalable"))
@@ -541,6 +687,12 @@ def make_boot_images():
         svg_to_png(os.path.join(logo, "kiwi-lockup-dark.svg"), os.path.join(k, f"kiwi-lockup-dark-{h}.png"), h=h)
     for s in (64, 128):
         svg_to_png(os.path.join(logo, "kiwi-monogram.svg"), os.path.join(k, f"kiwi-monogram-{s}.png"), w=s, h=s)
+    # Kiwi OS 2 top bar: the K alone, white (dark style) or near-black (light style)
+    full = os.path.join(ROOT, "debian", "overlay", "usr/share/kiwi")
+    for name, col in (("light", "#FFFFFF"), ("dark", "#16181C")):
+        svg = os.path.join(CACHE, "tmp", f"kiwi-mark-{name}.svg")
+        write(svg, monogram_svg(64, tile="none", glyph=col).replace('viewBox="0 0 512 512"', 'viewBox="120 120 272 272"'))
+        svg_to_png(svg, os.path.join(full, f"kiwi-mark-{name}-32.png"), w=32, h=32)
 
 
 def main():

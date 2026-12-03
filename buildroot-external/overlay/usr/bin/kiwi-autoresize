@@ -30,4 +30,10 @@ udevadm monitor --udev --subsystem-match=drm 2>/dev/null | while read -r line; d
 	case "$line" in
 		*change*|*add*) sleep 0.3; apply ;;
 	esac
-done
+done &
+
+# Stop together with the session (labwc sets LABWC_PID), so logging out and
+# back in does not leave old copies running.
+[ -n "$LABWC_PID" ] || { wait; exit 0; }
+waitpid "$LABWC_PID" 2>/dev/null || while kill -0 "$LABWC_PID" 2>/dev/null; do sleep 10; done
+pkill -P $$ 2>/dev/null

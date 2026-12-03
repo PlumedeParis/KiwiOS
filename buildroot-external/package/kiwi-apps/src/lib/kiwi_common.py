@@ -46,6 +46,24 @@ _FR = {
     "items": "éléments", "item": "élément", "Documents": "Documents", "Downloads": "Téléchargements",
     "Pictures": "Images", "Computer": "Ordinateur", "Temporary Files": "Fichiers temporaires",
     "This folder is empty": "Ce dossier est vide",
+    "Trash": "Corbeille", "Move to Trash": "Mettre à la corbeille", "Empty Trash": "Vider la corbeille",
+    "Restore": "Restaurer", "Delete Permanently": "Supprimer définitivement",
+    "Empty the Trash?": f"Vider la corbeille{NBSP}?",
+    "All items in the Trash will be deleted permanently.":
+        "Tous les éléments de la corbeille seront supprimés définitivement.",
+    "The Trash is empty": "La corbeille est vide",
+    "Desktop & Dock": "Bureau et Dock", "Dock size": "Taille du Dock", "Small": "Petite", "Medium": "Moyenne",
+    "Large": "Grande", "Position on screen": "Position à l’écran", "Left": "Gauche", "Bottom": "Bas",
+    "Right": "Droite", "Effects": "Effets", "Magnification": "Agrandissement",
+    "Icons grow when the pointer is over them.": "Les icônes grandissent sous le pointeur.",
+    "Reduce motion": "Réduire les animations",
+    "Fewer animations: menus and panels appear at once.":
+        f"Moins d’animations{NBSP}: les menus et panneaux apparaissent directement.",
+    "Tip: right-click an app in the Dock or in Launchpad to keep it in the Dock.":
+        f"Astuce{NBSP}: faites un clic droit sur une application dans le Dock ou le Launchpad pour la garder dans le Dock.",
+    "Notifications": "Notifications", "Do Not Disturb": "Ne pas déranger",
+    "Notifications are not shown while this is on.": "Les notifications ne s’affichent pas tant que c’est activé.",
+    "Also in Control Center (top right of the screen).": "Aussi dans le Centre de contrôle (en haut à droite de l’écran).",
     # editor
     "Untitled": "Sans titre", "New": "Nouveau",
     "Save changes before closing?": f"Enregistrer les modifications avant de fermer{NBSP}?",
@@ -153,6 +171,10 @@ def add_css(css):
 def run_app(window_cls, application_id, css=None):
     """Run a Gtk.Application whose main window is window_cls(app, files)."""
     import sys
+
+    # The window's app_id (used by the Dock and the taskbar to find the app's
+    # icon and name) comes from the program name: make it the application id.
+    GLib.set_prgname(application_id)
 
     class _App(Gtk.Application):
         def __init__(self):

@@ -14,6 +14,33 @@ ICON_SIZE = 48
 TEXT_TYPES = ("text/", "application/json", "application/xml", "application/x-shellscript")
 
 
+TRASH = os.path.join(GLib.get_user_data_dir(), "Trash")
+TRASH_FILES = os.path.join(TRASH, "files")
+TRASH_INFO = os.path.join(TRASH, "info")
+START_TRASH = False
+
+
+def in_trash(path):
+    return os.path.abspath(path).startswith(TRASH_FILES + os.sep) or os.path.abspath(path) == TRASH_FILES
+
+
+def empty_trash():
+    for d in (TRASH_FILES, TRASH_INFO):
+        try:
+            names = os.listdir(d)
+        except OSError:
+            continue
+        for n in names:
+            p = os.path.join(d, n)
+            try:
+                if os.path.isdir(p) and not os.path.islink(p):
+                    shutil.rmtree(p)
+                else:
+                    os.unlink(p)
+            except OSError:
+                pass
+
+
 class Files(Gtk.ApplicationWindow):
     clipboard = []      # list of paths
     clip_cut = False
@@ -40,13 +67,15 @@ class Files(Gtk.ApplicationWindow):
         hb.pack_start(icon_button("go-home-symbolic", _("Home"), self.navigate, GLib.get_home_dir()))
         self.path_entry = Gtk.Entry(hexpand=True)
         self.path_entry.set_size_request(320, -1)
-        self.path_entry.connect("activate", lambda e: self.navigate(os.path.expanduser(e.get_text())))
+        self.path_entry.connect("activate", lambda e: self.navigate(
+            TRASH_FILES if e.get_text().strip() == _("Trash") else os.path.expanduser(e.get_text())))
         hb.set_custom_title(self.path_entry)
         menu_btn = Gtk.MenuButton(image=Gtk.Image.new_from_icon_name("open-menu-symbolic", Gtk.IconSize.BUTTON))
         menu = Gtk.Menu()
         for label, cb in ((_("New Folder"), self.new_folder),
                           (_("Open Terminal Here"), lambda: spawn("foot", cwd=self.cwd)),
-                          (_("Refresh"), self.refresh)):
+                          (_("Refresh"), self.refresh),
+                          (_("Empty Trash"), self.ask_empty_trash)):
             it = Gtk.MenuItem(label=label)
             it.connect("activate", lambda _w, c=cb: c())
             menu.append(it)
@@ -86,6 +115,9 @@ class Files(Gtk.ApplicationWindow):
         paned.pack2(right, True, False)
 
         start = files[0] if files and os.path.isdir(files[0]) else GLib.get_home_dir()
+        if START_TRASH:
+            os.makedirs(TRASH_FILES, exist_ok=True)
+            start = TRASH_FILES
         self.navigate(start, record=False)
 
     def after_show(self):
@@ -103,7 +135,8 @@ class Files(Gtk.ApplicationWindow):
                                  ("Pictures", _("Pictures"), "folder-pictures-symbolic")):
             places.append((icon, label, os.path.join(home, sub)))
         places += [("drive-harddisk-symbolic", _("Computer"), "/"),
-                   ("folder-symbolic", _("Temporary Files"), "/tmp")]
+                   ("folder-symbolic", _("Temporary Files"), "/tmp"),
+                   ("user-trash-symbolic", _("Trash"), TRASH_FILES)]
         for icon, label, path in places:
             row = Gtk.ListBoxRow()
             row.path = path
@@ -117,6 +150,7 @@ class Files(Gtk.ApplicationWindow):
             os.makedirs(row.path, exist_ok=True)
             self.navigate(row.path)
         lb.connect("row-activated", on_row)
+        self.places = lb
         return lb
 
     # -------------------------------------------------------------- navigation
@@ -163,8 +197,17 @@ class Files(Gtk.ApplicationWindow):
 
     def refresh(self):
         self.store.clear()
-        self.path_entry.set_text(self.cwd)
-        self.set_title(os.path.basename(self.cwd) or "/")
+        in_trash_view = self.cwd == TRASH_FILES
+        self.path_entry.set_text(_("Trash") if in_trash_view else self.cwd)
+        places = getattr(self, "places", None)
+        if places is not None:
+            match = [r for r in places.get_children() if r.path == self.cwd]
+            if match:
+                places.select_row(match[0])
+            else:
+                places.unselect_all()
+        self.set_title(_("Trash") if in_trash_view else (os.path.basename(self.cwd) or "/"))
+        self.empty.set_text(_("The Trash is empty") if self.cwd == TRASH_FILES else _("This folder is empty"))
         self.btn_back.set_sensitive(bool(self.history))
         self.btn_fwd.set_sensitive(bool(self.future))
         try:
@@ -235,10 +278,22 @@ class Files(Gtk.ApplicationWindow):
                 error_dialog(self, _("Error"), str(e))
             self.refresh()
 
-    def delete(self):
+    def delete(self, permanently=False):
         paths = self.selected_paths()
         if not paths:
             return
+        if not permanently and not in_trash(self.cwd):
+            # move to the Trash (can be restored); fall back on deleting
+            failed = []
+            for p in paths:
+                try:
+                    Gio.File.new_for_path(p).trash(None)
+                except GLib.Error:
+                    failed.append(p)
+            self.refresh()
+            if not failed:
+                return
+            paths = failed
         names = ", ".join(os.path.basename(p) for p in paths[:5]) + ("…" if len(paths) > 5 else "")
         if not confirm(self, _("Delete permanently?"), f"{names}\n\n{_('This cannot be undone.')}",
                        _("Delete"), destructive=True):
@@ -249,9 +304,36 @@ class Files(Gtk.ApplicationWindow):
                     shutil.rmtree(p)
                 else:
                     os.unlink(p)
+                if in_trash(p):
+                    info = os.path.join(TRASH_INFO, os.path.basename(p) + ".trashinfo")
+                    if os.path.exists(info):
+                        os.unlink(info)
             except OSError as e:
                 error_dialog(self, _("Error"), str(e))
         self.refresh()
+
+    def restore(self):
+        """Put files from the Trash back where they were."""
+        from urllib.parse import unquote
+        for p in self.selected_paths():
+            info = os.path.join(TRASH_INFO, os.path.basename(p) + ".trashinfo")
+            try:
+                with open(info) as f:
+                    orig = next(unquote(line.split("=", 1)[1].strip()) for line in f if line.startswith("Path="))
+                os.makedirs(os.path.dirname(orig), exist_ok=True)
+                if os.path.exists(orig):
+                    raise OSError(f"{orig} exists")
+                shutil.move(p, orig)
+                os.unlink(info)
+            except (OSError, StopIteration) as e:
+                error_dialog(self, _("Error"), str(e))
+        self.refresh()
+
+    def ask_empty_trash(self):
+        if confirm(self, _("Empty the Trash?"), _("All items in the Trash will be deleted permanently."),
+                   _("Empty Trash"), destructive=True):
+            empty_trash()
+            self.refresh()
 
     def copy(self, cut=False):
         Files.clipboard = self.selected_paths()
@@ -317,11 +399,16 @@ class Files(Gtk.ApplicationWindow):
                       None,
                       (_("Cut"), lambda: self.copy(cut=True)),
                       (_("Copy"), self.copy),
-                      (_("Rename"), self.rename),
-                      (_("Delete"), self.delete),
-                      None]
+                      (_("Rename"), self.rename)]
+            if in_trash(self.cwd):
+                items += [(_("Restore"), self.restore), (_("Delete Permanently"), lambda: self.delete(True))]
+            else:
+                items += [(_("Move to Trash"), self.delete)]
+            items.append(None)
         if Files.clipboard:
             items.append((_("Paste"), self.paste))
+        if in_trash(self.cwd):
+            items.append((_("Empty Trash"), self.ask_empty_trash))
         items += [(_("New Folder"), self.new_folder),
                   (_("Open Terminal Here"), lambda: spawn("foot", cwd=self.cwd)),
                   (_("Properties"), self.properties)]
@@ -340,7 +427,8 @@ class Files(Gtk.ApplicationWindow):
         ctrl = event.state & Gdk.ModifierType.CONTROL_MASK
         key = Gdk.keyval_name(event.keyval)
         actions = {
-            "Delete": self.delete, "F2": self.rename, "F5": self.refresh,
+            "Delete": lambda: self.delete(bool(event.state & Gdk.ModifierType.SHIFT_MASK)),
+            "F2": self.rename, "F5": self.refresh,
             "BackSpace": self.go_up,
         }
         ctrl_actions = {"c": self.copy, "x": lambda: self.copy(cut=True), "v": self.paste,
@@ -356,4 +444,14 @@ class Files(Gtk.ApplicationWindow):
 
 
 if __name__ == "__main__":
+    # handled here: Gtk.Application rejects unknown options
+    if "--empty-trash" in sys.argv:
+        Gtk.init(sys.argv)
+        if confirm(None, _("Empty the Trash?"), _("All items in the Trash will be deleted permanently."),
+                   _("Empty Trash"), destructive=True):
+            empty_trash()
+        sys.exit(0)
+    if "--trash" in sys.argv:
+        sys.argv.remove("--trash")
+        START_TRASH = True
     sys.exit(run_app(Files, "org.kiwios.Files"))

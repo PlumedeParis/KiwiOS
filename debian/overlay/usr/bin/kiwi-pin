@@ -1,0 +1,43 @@
+#!/bin/sh
+#
+# kiwi-pin - small helpers for the Kiwi OS 2 top bar (Waybar modules).
+#
+#   kiwi-pin logo             the Kiwi mark for the top bar (follows Light/Dark)
+#   kiwi-pin active           name of the app in front (written by the Dock)
+#   kiwi-pin control-icon     Control Center symbol
+#   kiwi-pin icon <app-id>    icon path and localised name of an application
+#   kiwi-pin run <app-id>     start the application
+#
+APPS=/usr/share/applications
+
+key() { sed -n "s/^$2=//p" "$1" | head -n1; }
+
+case "$1" in
+	logo)
+		[ "$(kiwi-appearance get style)" = light ] && v=dark || v=light
+		echo "/usr/share/kiwi/kiwi-mark-$v-32.png" ;;
+	active)
+		f="${XDG_RUNTIME_DIR:-/tmp}/kiwi-active-app"
+		if [ -s "$f" ]; then cat "$f"
+		else case "${LANG:-en}" in fr*) echo Bureau ;; *) echo Desktop ;; esac; fi ;;
+	control-icon)
+		. /usr/share/kiwi/theme/icons.sh
+		echo "$KIWI_ICON_TOGGLE_RIGHT" ;;
+	icon)
+		f="$APPS/$2.desktop"
+		[ -r "$f" ] || exit 0
+		icon=$(key "$f" Icon)
+		for s in 48x48 32x32 64x64 24x24; do
+			p="/usr/share/icons/hicolor/$s/apps/$icon.png"
+			[ -e "$p" ] && { echo "$p"; break; }
+		done
+		name=
+		case "${LANG:-en}" in fr*) name=$(key "$f" 'Name\[fr\]') ;; esac
+		echo "${name:-$(key "$f" Name)}" ;;
+	run)
+		f="$APPS/$2.desktop"
+		[ -r "$f" ] || exit 1
+		cmd=$(key "$f" Exec | sed 's/ %[a-zA-Z]//g')
+		exec setsid sh -c "$cmd" >/dev/null 2>&1 ;;
+	*) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;
+esac

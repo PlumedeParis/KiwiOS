@@ -178,6 +178,8 @@ def main():
     fcntl.flock(lock, fcntl.LOCK_EX)            # one operation at a time
     if len(sys.argv) == 3 and sys.argv[1] in ("install", "remove"):
         app = find_app(sys.argv[2])
+        if sys.argv[1] == "install" and app.get("retired"):
+            fail("this app is no longer offered")
         install(app) if sys.argv[1] == "install" else remove(app)
     elif len(sys.argv) == 2 and sys.argv[1] == "update":
         update()

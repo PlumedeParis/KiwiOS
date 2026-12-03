@@ -1,0 +1,6 @@
+{
+  "apps": ["org.kiwios.Files", "firefox-esr", "org.kiwios.Store", "foot", "org.kiwios.Settings"],
+  "size": "medium",
+  "magnification": true,
+  "position": "bottom"
+}

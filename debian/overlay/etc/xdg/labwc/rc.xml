@@ -1,0 +1,89 @@
+<?xml version="1.0"?>
+<!-- Kiwi OS 2 window manager settings (labwc). Colours come from the
+     Kiwi-Dark/Light/HighContrast themes via ~/.config/labwc/themerc-override;
+     the traffic-light buttons are SVG files in the theme folder. -->
+<labwc_config>
+  <core>
+    <decoration>server</decoration>
+    <gap>0</gap>
+    <adaptiveSync>no</adaptiveSync>
+    <reuseOutputMode>yes</reuseOutputMode>
+  </core>
+
+  <placement><policy>center</policy></placement>
+
+  <theme>
+    <name>Kiwi-Dark</name>
+    <icon>Adwaita</icon>
+    <cornerRadius>12</cornerRadius>
+    <keepBorder>yes</keepBorder>
+    <dropShadows>yes</dropShadows>
+    <titlebar>
+      <layout>close,iconify,max:</layout>
+      <showTitle>yes</showTitle>
+    </titlebar>
+    <font place="ActiveWindow"><name>Inter</name><size>10</size><weight>bold</weight></font>
+    <font place="InactiveWindow"><name>Inter</name><size>10</size><weight>bold</weight></font>
+    <font place="MenuHeader"><name>Inter</name><size>10</size><weight>bold</weight></font>
+    <font place="MenuItem"><name>Inter</name><size>10</size></font>
+    <font place="OnScreenDisplay"><name>Inter</name><size>10</size></font>
+  </theme>
+
+  <windowSwitcher preview="no" outlines="yes">
+    <osd show="yes" />
+    <fields>
+      <field content="trimmed_identifier" width="25%" />
+      <field content="title" width="75%" />
+    </fields>
+  </windowSwitcher>
+
+  <focus><followMouse>no</followMouse><raiseOnFocus>no</raiseOnFocus></focus>
+  <snapping><range inner="10" outer="10" /><overlay enabled="yes" /></snapping>
+
+  <keyboard>
+    <numlock>on</numlock>
+    <repeatRate>30</repeatRate>
+    <repeatDelay>400</repeatDelay>
+    <default />
+    <keybind key="Super_L" onRelease="yes"><action name="Execute" command="kiwi-menu" /></keybind>
+    <keybind key="Print"><action name="Execute" command="kiwi-screenshot" /></keybind>
+    <keybind key="W-S-s"><action name="Execute" command="kiwi-screenshot" /></keybind>
+    <keybind key="A-F1"><action name="Execute" command="kiwi-menu" /></keybind>
+    <keybind key="W-space"><action name="Execute" command="kiwi-menu" /></keybind>
+    <keybind key="W-a"><action name="Execute" command="kiwi-control" /></keybind>
+    <keybind key="W-n"><action name="Execute" command="kiwi-control" /></keybind>
+    <keybind key="W-l"><action name="Execute" command="kiwi-lock" /></keybind>
+    <keybind key="C-A-l"><action name="Execute" command="kiwi-lock" /></keybind>
+    <keybind key="C-A-t"><action name="Execute" command="foot" /></keybind>
+    <keybind key="W-Return"><action name="Execute" command="foot" /></keybind>
+    <keybind key="W-e"><action name="Execute" command="kiwi-files" /></keybind>
+    <keybind key="W-i"><action name="Execute" command="kiwi-settings" /></keybind>
+    <keybind key="C-S-Escape"><action name="Execute" command="kiwi-monitor" /></keybind>
+    <keybind key="A-F4"><action name="Close" /></keybind>
+    <keybind key="W-Up"><action name="ToggleMaximize" /></keybind>
+    <keybind key="W-Down"><action name="Iconify" /></keybind>
+    <keybind key="W-Left"><action name="SnapToEdge" direction="left" /></keybind>
+    <keybind key="W-Right"><action name="SnapToEdge" direction="right" /></keybind>
+    <keybind key="A-space"><action name="ShowMenu" menu="client-menu" atCursor="no" /></keybind>
+    <keybind key="XF86AudioRaiseVolume"><action name="Execute" command="kiwi-volume up" /></keybind>
+    <keybind key="XF86AudioLowerVolume"><action name="Execute" command="kiwi-volume down" /></keybind>
+    <keybind key="XF86AudioMute"><action name="Execute" command="kiwi-volume mute" /></keybind>
+  </keyboard>
+
+  <mouse>
+    <default />
+    <context name="Root">
+      <mousebind button="Left" action="Press" />
+      <mousebind button="Right" action="Press"><action name="ShowMenu" menu="root-menu" /></mousebind>
+      <mousebind button="Middle" action="Press"><action name="ShowMenu" menu="client-list-combined-menu" /></mousebind>
+    </context>
+  </mouse>
+
+  <libinput>
+    <device category="default">
+      <naturalScroll>no</naturalScroll>
+      <tap>yes</tap>
+      <accelProfile>adaptive</accelProfile>
+    </device>
+  </libinput>
+</labwc_config>

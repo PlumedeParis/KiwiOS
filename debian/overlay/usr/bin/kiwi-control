@@ -1,0 +1,499 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Kiwi OS 2 Control Center and Kiwi menu (the top bar's glass panels).
+
+    kiwi-control            Control Center: network, Do Not Disturb, dark style,
+                            screenshot, volume, brightness (when there is a screen
+                            light to control), lock, settings
+    kiwi-control system     Kiwi menu: About, Settings, Store, Restart, Shut Down...
+
+Running it again closes the panel; a click anywhere else or Escape closes it too.
+Every control changes the real setting (nothing is decorative).
+"""
+import glob
+import os
+import pwd
+import signal
+import subprocess
+import sys
+
+sys.path.insert(0, "/usr/lib/kiwi")
+import gi  # noqa: E402
+
+from kiwi_common import Gdk, GLib, Gtk, add_css, avatar, power_command  # noqa: E402
+
+gi.require_version("GtkLayerShell", "0.1")
+from gi.repository import GtkLayerShell  # noqa: E402
+
+RUNTIME = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
+PIDFILE = os.path.join(RUNTIME, "kiwi-control.pid")
+APPEARANCE = os.path.join(GLib.get_user_config_dir(), "kiwi", "appearance.conf")
+FR = os.environ.get("LANG", "").startswith("fr")
+
+T = {"Network": "Réseau", "Connected": "Connecté", "Offline": "Hors ligne", "Off": "Désactivé",
+     "Wired": "Filaire", "Do Not Disturb": "Ne pas déranger", "On": "Activé",
+     "Dark": "Sombre", "Light": "Clair", "Screenshot": "Capture", "Sound": "Son", "Display": "Écran",
+     "Lock": "Verrouiller", "Settings": "Réglages", "About This Kiwi": "À propos de ce Kiwi",
+     "System Settings…": "Réglages du système…", "Kiwi Store…": "Kiwi Store…",
+     "Activity Monitor": "Moniteur d’activité", "Restart…": "Redémarrer…", "Shut Down…": "Éteindre…",
+     "Lock Screen": "Verrouiller l’écran", "Log Out %s…": "Fermer la session de %s…",
+     "Restart now?": "Redémarrer maintenant ?", "Shut down now?": "Éteindre maintenant ?",
+     "Log out now?": "Fermer la session maintenant ?",
+     "Open apps will be closed.": "Les applications ouvertes seront fermées.",
+     "Cancel": "Annuler", "Restart": "Redémarrer", "Shut Down": "Éteindre", "Log Out": "Se déconnecter",
+     "Appearance": "Apparence", "Notifications": "Notifications"}
+
+
+def tr(s):
+    return T.get(s, s) if FR else s
+
+
+def sh(*cmd, timeout=4):
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def spawn(*argv):
+    """Start a program in the background (GLib reaps it: no zombies)."""
+    try:
+        GLib.spawn_async(list(argv), flags=GLib.SpawnFlags.SEARCH_PATH | GLib.SpawnFlags.STDOUT_TO_DEV_NULL
+                         | GLib.SpawnFlags.STDERR_TO_DEV_NULL)
+    except GLib.Error:
+        pass
+
+
+def style():
+    try:
+        with open(APPEARANCE) as f:
+            for line in f:
+                if line.startswith("KIWI_STYLE="):
+                    return line.split("=", 1)[1].strip()
+    except OSError:
+        pass
+    return "dark"
+
+
+# ------------------------------------------------------------------ system state
+def network_state():
+    """(connected, networking enabled, label)"""
+    enabled = sh("nmcli", "networking") != "disabled"
+    for line in sh("nmcli", "-t", "-f", "TYPE,STATE,CONNECTION", "device").splitlines():
+        parts = line.split(":")
+        if len(parts) >= 3 and parts[1] == "connected" and parts[0] in ("ethernet", "wifi"):
+            name = tr("Wired") if parts[0] == "ethernet" else parts[2]
+            return True, enabled, name, parts[0]
+    if not sh("which", "nmcli"):
+        # no NetworkManager: fall back on the kernel's view
+        up = bool(sh("ip", "-4", "-o", "addr", "show", "scope", "global"))
+        return up, True, tr("Connected") if up else tr("Offline"), "ethernet"
+    return False, enabled, tr("Offline") if enabled else tr("Off"), "ethernet"
+
+
+def dnd_on():
+    return "do-not-disturb" in sh("makoctl", "mode").split()
+
+
+def backlight():
+    for d in sorted(glob.glob("/sys/class/backlight/*")):
+        try:
+            cur = int(open(os.path.join(d, "brightness")).read())
+            top = int(open(os.path.join(d, "max_brightness")).read())
+            if top > 0:
+                return d, cur, top
+        except (OSError, ValueError):
+            continue
+    return None
+
+
+# --------------------------------------------------------------------- panel
+class Panel(Gtk.Window):
+    def __init__(self, mode):
+        super().__init__(title="Kiwi Control Center")
+        self.mode = mode
+        GtkLayerShell.init_for_window(self)
+        GtkLayerShell.set_namespace(self, "kiwi-control")
+        GtkLayerShell.set_layer(self, GtkLayerShell.Layer.OVERLAY)
+        for e in (GtkLayerShell.Edge.TOP, GtkLayerShell.Edge.BOTTOM, GtkLayerShell.Edge.LEFT,
+                  GtkLayerShell.Edge.RIGHT):
+            GtkLayerShell.set_anchor(self, e, True)
+        GtkLayerShell.set_exclusive_zone(self, -1)
+        GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.EXCLUSIVE)
+        visual = self.get_screen().get_rgba_visual()
+        if visual:
+            self.set_visual(visual)
+        self.set_app_paintable(True)
+        self.get_style_context().add_class("kiwi-scrim")
+
+        # a click outside the panel closes it
+        catcher = Gtk.EventBox(visible_window=False)
+        catcher.connect("button-press-event", lambda *_a: self.close_now())
+        self.add(catcher)
+        self.panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        self.panel.get_style_context().add_class("kiwi-panel")
+        self.panel.set_valign(Gtk.Align.START)
+        self.panel.set_margin_top(36)
+        if mode == "system":
+            self.panel.set_halign(Gtk.Align.START)
+            self.panel.set_margin_start(8)
+            self.panel.get_style_context().add_class("kiwi-menu-panel")
+        else:
+            self.panel.set_halign(Gtk.Align.END)
+            self.panel.set_margin_end(8)
+        # stop clicks inside the panel from reaching the catcher
+        inner = Gtk.EventBox(visible_window=False)
+        inner.connect("button-press-event", lambda *_a: True)
+        inner.add(self.panel)
+        inner.set_halign(self.panel.get_halign())
+        inner.set_valign(Gtk.Align.START)
+        self.panel.set_halign(Gtk.Align.FILL)
+        inner.set_margin_top(36)
+        self.panel.set_margin_top(0)
+        if mode == "system":
+            inner.set_margin_start(8)
+        else:
+            inner.set_margin_end(8)
+        inner.get_style_context().add_class("kiwi-panel-host")
+        catcher.add(inner)
+        self.host = inner
+
+        if mode == "system":
+            self.build_system()
+        else:
+            self.build_control()
+        self.connect("key-press-event", self.on_key)
+        self.timer = GLib.timeout_add_seconds(3, self.refresh) if mode != "system" else 0
+
+    # ---------------------------------------------------------- helpers
+    def close_now(self):
+        Gtk.main_quit()
+        return True
+
+    def on_key(self, _w, event):
+        if Gdk.keyval_name(event.keyval) == "Escape":
+            self.close_now()
+            return True
+        return False
+
+    @staticmethod
+    def icon(name, size=18):
+        img = Gtk.Image.new_from_icon_name(name, Gtk.IconSize.BUTTON)
+        img.set_pixel_size(size)
+        return img
+
+    def tile_toggle(self, icon, title, subtitle, active, callback):
+        """A row with a round icon button and two lines of text (like a phone toggle)."""
+        b = Gtk.Button()
+        b.get_style_context().add_class("kiwi-toggle")
+        if active:
+            b.get_style_context().add_class("on")
+        box = Gtk.Box(spacing=10)
+        circle = Gtk.Box(valign=Gtk.Align.CENTER)
+        circle.get_style_context().add_class("kiwi-circle")
+        img = self.icon(icon, 16)
+        circle.set_center_widget(img)
+        circle.set_size_request(32, 32)
+        box.pack_start(circle, False, False, 0)
+        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.CENTER)
+        t = Gtk.Label(label=title, xalign=0)
+        t.get_style_context().add_class("kiwi-t")
+        s = Gtk.Label(label=subtitle, xalign=0, ellipsize=3, max_width_chars=14)
+        s.get_style_context().add_class("kiwi-s")
+        text.add(t)
+        text.add(s)
+        box.pack_start(text, True, True, 0)
+        b.add(box)
+        b.connect("clicked", lambda *_a: callback())
+        b.parts = (img, s)
+        return b
+
+    def square(self, icon, label, active, callback):
+        b = Gtk.Button()
+        b.get_style_context().add_class("kiwi-square")
+        if active:
+            b.get_style_context().add_class("on")
+        col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, halign=Gtk.Align.CENTER,
+                      valign=Gtk.Align.CENTER)
+        circle = Gtk.Box(halign=Gtk.Align.CENTER)
+        circle.get_style_context().add_class("kiwi-circle")
+        circle.set_size_request(32, 32)
+        circle.set_center_widget(self.icon(icon, 16))
+        col.add(circle)
+        lbl = Gtk.Label(label=label)
+        lbl.get_style_context().add_class("kiwi-s")
+        col.add(lbl)
+        b.add(col)
+        b.connect("clicked", lambda *_a: callback())
+        return b
+
+    def card(self, *widgets, css="kiwi-card", fill=False):
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, homogeneous=fill)
+        box.get_style_context().add_class(css)
+        for w in widgets:
+            box.pack_start(w, fill, fill, 0)
+        return box
+
+    # ---------------------------------------------------- Control Center
+    def build_control(self):
+        p = self.panel
+        p.set_size_request(320, -1)
+        connected, enabled, label, kind = network_state()
+        net_icon = "network-wireless-symbolic" if kind == "wifi" else "network-wired-symbolic"
+        if not connected:
+            net_icon = "network-offline-symbolic"
+        self.net = self.tile_toggle(net_icon, tr("Network"), label, connected, self.toggle_network)
+        dnd = dnd_on()
+        self.dnd = self.tile_toggle("notifications-disabled-symbolic", tr("Do Not Disturb"),
+                                    tr("On") if dnd else tr("Off"), dnd, self.toggle_dnd)
+        left = self.card(self.net, self.dnd, fill=True)
+        left.set_hexpand(True)
+        dark = style() != "light"
+        self.dark_btn = self.square("weather-clear-night-symbolic", tr("Dark") if dark else tr("Light"),
+                                    dark, self.toggle_dark)
+        shot = self.square("camera-photo-symbolic", tr("Screenshot"), False, self.screenshot)
+        right = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+        right.pack_start(self.dark_btn, True, True, 0)
+        right.pack_start(shot, True, True, 0)
+        top = Gtk.Box(spacing=10, homogeneous=False)
+        top.pack_start(left, True, True, 0)
+        right.set_size_request(96, -1)
+        top.pack_start(right, False, False, 0)
+        p.add(top)
+
+        # sound
+        vol = sh("kiwi-volume", "get")
+        if vol:
+            muted = vol == "muted"
+            self.vol = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 0, 100, 5)
+            self.vol.set_draw_value(False)
+            self.vol.set_value(0 if muted or not vol.isdigit() else int(vol))
+            self.vol.connect("value-changed", lambda s: spawn("kiwi-volume", "set", str(int(s.get_value()))))
+            mute = Gtk.Button()
+            mute.get_style_context().add_class("kiwi-mini")
+            mute.add(self.icon("audio-volume-muted-symbolic" if muted else "audio-volume-high-symbolic", 16))
+            mute.connect("clicked", lambda *_a: (spawn("kiwi-volume", "mute"), self.close_now()))
+            row = Gtk.Box(spacing=8)
+            row.pack_start(mute, False, False, 0)
+            row.pack_start(self.vol, True, True, 0)
+            title = Gtk.Label(label=tr("Sound"), xalign=0)
+            title.get_style_context().add_class("kiwi-t")
+            p.add(self.card(title, row))
+
+        # brightness: only on computers with a screen light (laptops)
+        bl = backlight()
+        if bl:
+            path, cur, top_v = bl
+            scale = Gtk.Scale.new_with_range(Gtk.Orientation.HORIZONTAL, 5, 100, 5)
+            scale.set_draw_value(False)
+            scale.set_value(cur * 100 / top_v)
+            scale.connect("value-changed", lambda s: self.set_brightness(path, top_v, s.get_value()))
+            row = Gtk.Box(spacing=8)
+            row.pack_start(self.icon("display-brightness-symbolic", 16), False, False, 6)
+            row.pack_start(scale, True, True, 0)
+            title = Gtk.Label(label=tr("Display"), xalign=0)
+            title.get_style_context().add_class("kiwi-t")
+            p.add(self.card(title, row))
+
+        # bottom row
+        bottom = Gtk.Box(spacing=10, homogeneous=True)
+        for icon, label, cb in (("system-lock-screen-symbolic", tr("Lock"), lambda: self.run("kiwi-lock")),
+                                ("preferences-desktop-appearance-symbolic", tr("Appearance"),
+                                 lambda: self.run("kiwi-settings", "--page", "appearance")),
+                                ("applications-system-symbolic", tr("Settings"), lambda: self.run("kiwi-settings"))):
+            bottom.pack_start(self.square(icon, label, False, cb), True, True, 0)
+        p.add(bottom)
+
+    def refresh(self):
+        connected, enabled, label, kind = network_state()
+        img, sub = self.net.parts
+        sub.set_text(label)
+        ctx = self.net.get_style_context()
+        (ctx.add_class if connected else ctx.remove_class)("on")
+        img.set_from_icon_name("network-offline-symbolic" if not connected else
+                               ("network-wireless-symbolic" if kind == "wifi" else "network-wired-symbolic"),
+                               Gtk.IconSize.BUTTON)
+        return True
+
+    def toggle_network(self):
+        _c, enabled, _l, _k = network_state()
+        sh("nmcli", "networking", "off" if enabled else "on", timeout=10)
+        GLib.timeout_add(1200, lambda: self.refresh() and False)
+        self.refresh()
+
+    def toggle_dnd(self):
+        on = not dnd_on()
+        sh("makoctl", "mode", "-a" if on else "-r", "do-not-disturb")
+        on = dnd_on()
+        ctx = self.dnd.get_style_context()
+        (ctx.add_class if on else ctx.remove_class)("on")
+        self.dnd.parts[1].set_text(tr("On") if on else tr("Off"))
+
+    def toggle_dark(self):
+        spawn("kiwi-appearance", "set", "style", "light" if style() != "light" else "dark")
+        self.close_now()
+
+    def screenshot(self):
+        # close first, so the panel is not in the picture
+        self.hide()
+        GLib.timeout_add(400, lambda: (spawn("kiwi-screenshot"), Gtk.main_quit()))
+
+    @staticmethod
+    def set_brightness(path, top_v, percent):
+        value = str(max(1, int(top_v * percent / 100)))
+        try:
+            with open(os.path.join(path, "brightness"), "w") as f:
+                f.write(value)
+        except OSError:
+            # needs the video group or brightnessctl; try sysfs through logind
+            dev = os.path.basename(path)
+            sh("busctl", "call", "org.freedesktop.login1", "/org/freedesktop/login1/session/auto",
+               "org.freedesktop.login1.Session", "SetBrightness", "ssu", "backlight", dev, value)
+
+    def run(self, *argv):
+        spawn(*argv)
+        self.close_now()
+
+    # --------------------------------------------------------- Kiwi menu
+    def build_system(self):
+        p = self.panel
+        p.set_size_request(250, -1)
+        user = pwd.getpwuid(os.getuid())
+        name = user.pw_gecos.split(",")[0] or user.pw_name
+        self.menu_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=0)
+        p.add(self.menu_box)
+
+        def item(label, cb):
+            b = Gtk.Button(label=label)
+            b.get_style_context().add_class("kiwi-item")
+            b.get_child().set_xalign(0)
+            b.connect("clicked", lambda *_a: cb())
+            self.menu_box.add(b)
+
+        def sep():
+            s = Gtk.Separator()
+            s.get_style_context().add_class("kiwi-sep")
+            self.menu_box.add(s)
+
+        item(tr("About This Kiwi"), lambda: self.run("kiwi-settings", "--page", "about"))
+        sep()
+        item(tr("System Settings…"), lambda: self.run("kiwi-settings"))
+        item(tr("Kiwi Store…"), lambda: self.run("kiwi-store"))
+        item(tr("Activity Monitor"), lambda: self.run("kiwi-monitor"))
+        sep()
+        item(tr("Restart…"), lambda: self.confirm("reboot"))
+        item(tr("Shut Down…"), lambda: self.confirm("poweroff"))
+        sep()
+        item(tr("Lock Screen"), lambda: self.run("kiwi-lock"))
+        item(tr("Log Out %s…") % name, lambda: self.confirm("logout"))
+
+    def confirm(self, action):
+        for c in self.panel.get_children():
+            self.panel.remove(c)
+        title = {"reboot": tr("Restart now?"), "poweroff": tr("Shut down now?"),
+                 "logout": tr("Log out now?")}[action]
+        verb = {"reboot": tr("Restart"), "poweroff": tr("Shut Down"), "logout": tr("Log Out")}[action]
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin=8)
+        user = pwd.getpwuid(os.getuid())
+        who = avatar(user.pw_gecos.split(",")[0] or user.pw_name, 44)
+        who.set_halign(Gtk.Align.CENTER)
+        box.add(who)
+        t = Gtk.Label(label=title)
+        t.get_style_context().add_class("kiwi-t")
+        box.add(t)
+        s = Gtk.Label(label=tr("Open apps will be closed."), wrap=True, justify=Gtk.Justification.CENTER)
+        s.get_style_context().add_class("kiwi-s")
+        box.add(s)
+        row = Gtk.Box(spacing=8, homogeneous=True)
+        cancel = Gtk.Button(label=tr("Cancel"))
+        cancel.connect("clicked", lambda *_a: self.close_now())
+        go = Gtk.Button(label=verb)
+        go.get_style_context().add_class("suggested-action" if action != "poweroff" else "destructive-action")
+        if action == "logout":
+            go.connect("clicked", lambda *_a: self.run("labwc", "--exit"))
+        else:
+            go.connect("clicked", lambda *_a: self.run(*power_command(action)))
+        row.add(cancel)
+        row.add(go)
+        box.add(row)
+        self.panel.add(box)
+        self.panel.show_all()
+        go.grab_focus()
+
+
+CSS_DARK = """
+.kiwi-panel { background-color: rgba(30, 32, 39, 0.90); border-radius: 18px; padding: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12); box-shadow: 0 12px 30px rgba(0, 0, 0, 0.45); color: #F2F4F7; }
+.kiwi-card, .kiwi-toggle, .kiwi-square { background-color: rgba(255, 255, 255, 0.07); border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.06); }
+.kiwi-circle { background-color: rgba(255, 255, 255, 0.14); border-radius: 50%; color: #F2F4F7; }
+.on .kiwi-circle { background-color: @accent_color; color: #FFFFFF; }
+.kiwi-s { color: rgba(242, 244, 247, 0.62); font-size: 11px; }
+.kiwi-item:hover { background-color: @accent_color; color: #FFFFFF; }
+.kiwi-sep { background-color: rgba(255, 255, 255, 0.10); }
+"""
+CSS_LIGHT = """
+.kiwi-panel { background-color: rgba(248, 249, 251, 0.90); border-radius: 18px; padding: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.9); box-shadow: 0 12px 30px rgba(20, 30, 50, 0.20); color: #15171B; }
+.kiwi-card, .kiwi-toggle, .kiwi-square { background-color: rgba(255, 255, 255, 0.85); border-radius: 14px;
+  border: 1px solid rgba(0, 0, 0, 0.06); }
+.kiwi-circle { background-color: rgba(0, 0, 0, 0.08); border-radius: 50%; color: #15171B; }
+.on .kiwi-circle { background-color: @accent_color; color: #FFFFFF; }
+.kiwi-s { color: rgba(21, 23, 27, 0.6); font-size: 11px; }
+.kiwi-item:hover { background-color: @accent_color; color: #FFFFFF; }
+.kiwi-sep { background-color: rgba(0, 0, 0, 0.08); }
+"""
+CSS_COMMON = """
+window.kiwi-scrim { background-color: transparent; }
+.kiwi-panel-host { opacity: 0; transition: opacity 180ms ease-out; }
+.kiwi-panel-host.shown { opacity: 1; }
+.kiwi-card { padding: 10px 12px; }
+.kiwi-card .kiwi-toggle { background: none; border: none; box-shadow: none; padding: 4px 0; }
+.kiwi-toggle, .kiwi-square, .kiwi-mini, .kiwi-item { background-image: none; box-shadow: none; }
+.kiwi-square { padding: 10px 6px; min-height: 70px; }
+.kiwi-square:hover, .kiwi-card .kiwi-toggle:hover .kiwi-circle { background-color: alpha(currentColor, 0.12); }
+.kiwi-t { font-weight: 600; font-size: 13px; }
+.kiwi-mini { background: none; border: none; padding: 4px; border-radius: 50%; }
+.kiwi-item { background: none; border: none; border-radius: 6px; padding: 5px 10px; font-weight: 400; }
+.kiwi-sep { margin: 5px 8px; min-height: 1px; }
+.kiwi-menu-panel { padding: 6px; border-radius: 12px; }
+scale trough { min-height: 22px; border-radius: 11px; }
+scale highlight { border-radius: 11px; min-height: 22px; }
+scale slider { min-width: 22px; min-height: 22px; margin: 0; }
+"""
+
+
+def main():
+    mode = sys.argv[1] if len(sys.argv) > 1 else "control"
+    # running again closes the open panel (and opens the other one if asked)
+    try:
+        old_pid, old_mode = open(PIDFILE).read().split()
+        with open(f"/proc/{old_pid}/cmdline", "rb") as f:
+            if b"kiwi-control" in f.read():
+                os.kill(int(old_pid), signal.SIGTERM)
+                if old_mode == mode:
+                    return 0
+    except (OSError, ValueError):
+        pass
+    with open(PIDFILE, "w") as f:
+        f.write(f"{os.getpid()} {mode}")
+    signal.signal(signal.SIGTERM, lambda *_a: GLib.idle_add(Gtk.main_quit))
+    Gtk.init(sys.argv)
+    add_css(CSS_COMMON + (CSS_LIGHT if style() == "light" else CSS_DARK))
+    win = Panel(mode)
+    win.show_all()
+    # slide in (CSS transition; GTK skips it when animations are turned off)
+    GLib.timeout_add(16, lambda: win.host.get_style_context().add_class("shown") or False)
+    try:
+        Gtk.main()
+    finally:
+        try:
+            if open(PIDFILE).read().split()[0] == str(os.getpid()):
+                os.unlink(PIDFILE)
+        except (OSError, IndexError):
+            pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

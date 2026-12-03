@@ -1,0 +1,182 @@
+/* Kiwi GTK 3 theme (light). Generated from design/tokens.json by scripts/gen-theme.py - do not edit. */
+@import url("resource:///org/gtk/libgtk/theme/Adwaita/gtk-contained.css");
+
+@define-color theme_bg_color #FFFFFF;
+@define-color theme_fg_color #15181C;
+@define-color theme_base_color #FFFFFF;
+@define-color theme_text_color #15181C;
+@define-color theme_selected_bg_color #0E7C79;
+@define-color theme_selected_fg_color #FFFFFF;
+@define-color insensitive_fg_color #5E6570;
+@define-color borders #DADDE3;
+@define-color warning_color #8F6A12;
+@define-color error_color #C23F3B;
+@define-color success_color #2E7D52;
+@define-color accent_color #0E7C79;
+@define-color accent_text_color #0B6C69;
+
+* { -gtk-outline-radius: 6px; }
+*:focus { outline: 2px solid #0E7C79; outline-offset: -2px; }
+
+window, .background, dialog .dialog-vbox { background-color: #FFFFFF; color: #15181C; }
+label { text-shadow: none; }
+.dim-label, label.dim-label, .caption { color: #5E6570; opacity: 1; }
+.title-1 { font-size: 26px; font-weight: 600; }
+.title-2 { font-size: 18px; font-weight: 600; }
+.heading { font-size: 14px; font-weight: 600; }
+.caption { font-size: 12px; }
+.monospace, textview.monospace { font-family: "JetBrains Mono", monospace; }
+.accent { color: #0B6C69; }
+.success { color: #2E7D52; }
+.warning { color: #8F6A12; }
+.error { color: #C23F3B; }
+.card { background-color: #FFFFFF; border: 1px solid #DADDE3; border-radius: 8px; padding: 12px; }
+
+/* ---- header bars and window decorations ---- */
+headerbar, .titlebar:not(headerbar) {
+  background-image: none; background-color: #F2F3F6; color: #15181C;
+  border: none; border-bottom: 1px solid #DADDE3; box-shadow: none;
+  min-height: 42px; padding: 0 6px; border-radius: 8px 8px 0 0;
+}
+headerbar:backdrop { background-color: #F2F3F6; color: #454C55; }
+headerbar .title { font-weight: 600; }
+headerbar .subtitle { color: #5E6570; font-size: 12px; }
+.maximized headerbar, .tiled headerbar { border-radius: 0; }
+decoration { border-radius: 8px 8px 0 0; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12), 0 0 0 1px #DADDE3; }
+decoration:backdrop { box-shadow: 0 0 0 1px #DADDE3; }
+headerbar button.titlebutton { min-width: 24px; min-height: 24px; padding: 2px; border-radius: 50%; color: #454C55; }
+headerbar button.titlebutton:hover { background-color: #F2F3F6; color: #15181C; }
+
+/* ---- buttons ---- */
+button {
+  background-image: none; background-color: #F2F3F6; color: #15181C;
+  border: 1px solid #DADDE3; border-radius: 6px; box-shadow: none; text-shadow: none;
+  -gtk-icon-shadow: none; min-height: 24px; padding: 4px 12px; transition: background-color 120ms cubic-bezier(0.2, 0, 0, 1);
+}
+button:hover { background-color: #F2F3F6; }
+button:active, button:checked { background-color: #DADDE3; }
+button:disabled { background-color: #FFFFFF; color: #5E6570; }
+button.flat, headerbar button, button.image-button.flat { background-color: transparent; border-color: transparent; }
+button.flat:hover, headerbar button:hover { background-color: #F2F3F6; }
+button.flat:checked, headerbar button:checked { background-color: #DADDE3; }
+button.suggested-action, button.default { background-color: #0E7C79; border-color: #0E7C79; color: #FFFFFF; font-weight: 600; }
+button.suggested-action:hover { background-color: #0B6C69; border-color: #0B6C69; }
+button.suggested-action:disabled { background-color: #DADDE3; border-color: #DADDE3; color: #5E6570; }
+button.destructive-action { background-color: #C23F3B; border-color: #C23F3B; color: #FFFFFF; font-weight: 600; }
+.linked > button { border-radius: 0; }
+.linked > button:first-child { border-radius: 6px 0 0 6px; }
+.linked > button:last-child { border-radius: 0 6px 6px 0; }
+.linked > button:only-child { border-radius: 6px; }
+
+/* ---- text entry ---- */
+entry, spinbutton:not(.vertical) {
+  background-image: none; background-color: #FFFFFF; color: #15181C;
+  border: 1px solid #C9CED4; border-radius: 6px; box-shadow: none;
+  min-height: 30px; padding: 0 8px;
+}
+entry:focus, spinbutton:focus { border-color: #0E7C79; box-shadow: inset 0 0 0 1px #0E7C79; outline: none; }
+entry selection, textview text selection, label selection { background-color: #0E7C79; color: #FFFFFF; }
+entry image { color: #5E6570; }
+
+/* ---- views, lists, sidebars ---- */
+.view, iconview, treeview.view, textview text, list, listbox { background-color: #FFFFFF; color: #15181C; }
+.view:selected, iconview:selected, treeview.view:selected, flowbox flowboxchild:selected,
+row:selected, list row:selected, *:selected { background-color: #0E7C79; color: #FFFFFF; }
+row:hover:not(:selected) { background-color: #F2F3F6; }
+row { transition: background-color 120ms cubic-bezier(0.2, 0, 0, 1); }
+treeview.view header button { background-color: #F2F3F6; border: none; border-bottom: 1px solid #DADDE3; border-radius: 0; color: #454C55; font-weight: 600; padding: 4px 8px; }
+stacksidebar, stacksidebar list, .sidebar, placessidebar { background-color: #F2F3F6; border-right: 1px solid #DADDE3; }
+stacksidebar row { padding: 8px 14px; border-radius: 6px; margin: 2px 6px; }
+separator { background-color: #DADDE3; min-width: 1px; min-height: 1px; }
+frame > border, scrolledwindow.frame { border-color: #DADDE3; }
+
+/* ---- scrollbars (thin, overlay-like) ---- */
+scrollbar { background-color: transparent; border: none; }
+scrollbar slider { background-color: rgba(21, 24, 28, 0.28); border: 3px solid transparent; border-radius: 10px; min-width: 6px; min-height: 6px; background-clip: padding-box; }
+scrollbar slider:hover { background-color: rgba(21, 24, 28, 0.45); }
+
+/* ---- switches, checks, radios, scales, progress ---- */
+switch { background-image: none; background-color: #C9CED4; border: none; border-radius: 14px; color: transparent; }
+switch:checked { background-color: #0E7C79; }
+switch slider { background-image: none; background-color: #FFFFFF; border: none; border-radius: 12px; box-shadow: none; margin: 2px; }
+check, radio { background-image: none; background-color: #FFFFFF; border: 1px solid #C9CED4; box-shadow: none; color: #FFFFFF; }
+check:checked, radio:checked, check:indeterminate { background-color: #0E7C79; border-color: #0E7C79; }
+scale trough, progressbar trough, levelbar trough { background-color: #DADDE3; border: none; border-radius: 4px; }
+scale highlight, progressbar progress, levelbar block.filled { background-image: none; background-color: #0E7C79; border: none; border-radius: 4px; }
+scale slider { background-image: none; background-color: #FFFFFF; border: 1px solid #C9CED4; box-shadow: none; }
+
+/* ---- menus, popovers, tooltips ---- */
+menu, .menu, .context-menu, popover, popover.background { background-color: #FFFFFF; color: #15181C; border: 1px solid #DADDE3; border-radius: 8px; padding: 4px; box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12); }
+menuitem, modelbutton { padding: 6px 12px; border-radius: 4px; min-height: 18px; }
+menuitem:hover, modelbutton:hover { background-color: #0E7C79; color: #FFFFFF; }
+tooltip, tooltip.background { background-color: #FFFFFF; color: #15181C; border: 1px solid #DADDE3; border-radius: 6px; box-shadow: none; }
+tooltip * { color: #15181C; }
+
+/* ---- notebooks, info bars, dialogs ---- */
+notebook > header { background-color: #F2F3F6; border-color: #DADDE3; }
+notebook > header tab:checked { box-shadow: inset 0 -2px #0E7C79; color: #15181C; }
+messagedialog .titlebar, messagedialog.background { background-color: #FFFFFF; }
+messagedialog .dialog-action-area button { border-radius: 0; border-bottom: none; }
+infobar.info > revealer > box { background-color: #F2F3F6; color: #15181C; }
+infobar.error > revealer > box { background-color: #C23F3B; color: #FFFFFF; }
+searchbar > revealer > box { background-color: #F2F3F6; border-color: #DADDE3; }
+
+/* ================= Kiwi OS 2 glass ================= */
+decoration { border-radius: 12px; box-shadow: 0 14px 36px rgba(20, 30, 50, 0.18), 0 2px 6px rgba(20, 30, 50, 0.10), 0 0 0 1px rgba(0, 0, 0, 0.1); }
+decoration:backdrop { box-shadow: 0 8px 22px rgba(20, 30, 50, 0.10), 0 0 0 1px rgba(0, 0, 0, 0.08); }
+.maximized decoration, .tiled decoration, .fullscreen decoration { border-radius: 0; }
+headerbar, .titlebar:not(headerbar) { border-radius: 12px 12px 0 0; min-height: 46px; background-color: #F2F3F6;
+  box-shadow: inset 0 1px rgba(255, 255, 255, 0.9); }
+headerbar:backdrop { background-color: #F2F3F6; }
+headerbar .title { font-weight: 600; font-size: 13px; }
+messagedialog .titlebar, messagedialog headerbar { min-height: 0; padding: 0; border: none;
+  background-color: transparent; box-shadow: none; }
+
+/* traffic-light window buttons */
+headerbar button.titlebutton, .titlebar button.titlebutton {
+  min-width: 14px; min-height: 14px; padding: 0; margin: 0 2px; border: none; border-radius: 50%;
+  background-image: none; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.12); color: transparent;
+  -gtk-icon-shadow: none; transition: background-color 150ms ease, color 150ms ease;
+}
+headerbar button.titlebutton image { -gtk-icon-transform: scale(0.72); margin: -1px; }
+headerbar button.titlebutton.close { background-color: #FF5F57; }
+headerbar button.titlebutton.minimize { background-color: #FEBC2E; }
+headerbar button.titlebutton.maximize { background-color: #28C840; }
+headerbar button.titlebutton:hover, headerbar button.titlebutton:hover:backdrop { color: rgba(0, 0, 0, 0.62); }
+headerbar button.titlebutton:hover:backdrop.close { background-color: #FF5F57; }
+headerbar button.titlebutton:hover:backdrop.minimize { background-color: #FEBC2E; }
+headerbar button.titlebutton:hover:backdrop.maximize { background-color: #28C840; }
+headerbar button.titlebutton:active { box-shadow: inset 0 0 0 20px rgba(0, 0, 0, 0.18); }
+headerbar:backdrop button.titlebutton { background-color: #D2D5DB; }
+
+/* rounder controls */
+button, entry, spinbutton:not(.vertical), combobox button { border-radius: 8px; }
+button { box-shadow: 0 1px 1px rgba(0, 0, 0, 0.08); transition: background-color 150ms ease, box-shadow 150ms ease; }
+button.flat, headerbar button:not(.titlebutton), button.image-button.flat { box-shadow: none; }
+button:active { box-shadow: none; }
+button.suggested-action { box-shadow: 0 1px 2px rgba(14, 124, 121, 0.45); }
+entry:focus, spinbutton:focus { box-shadow: 0 0 0 3px rgba(14, 124, 121, 0.35); border-color: #0E7C79; }
+.card { border-radius: 12px; }
+
+/* sidebars */
+stacksidebar, stacksidebar list, .sidebar, placessidebar, placessidebar list { background-color: #F2F3F6; }
+stacksidebar row, placessidebar row { border-radius: 8px; margin: 1px 8px; padding: 7px 12px; }
+stacksidebar row:selected, placessidebar row:selected { background-color: rgba(14, 124, 121, 0.92); color: #FFFFFF; }
+
+/* menus, popovers, tooltips: floating glass */
+menu, .menu, .context-menu { border-radius: 10px; padding: 5px; box-shadow: 0 10px 28px rgba(20, 30, 50, 0.16);
+  background-color: rgba(255, 255, 255, 0.97); }
+popover, popover.background { border-radius: 12px; padding: 6px; box-shadow: 0 10px 28px rgba(20, 30, 50, 0.16);
+  background-color: rgba(255, 255, 255, 0.98); }
+menuitem, modelbutton { border-radius: 6px; padding: 5px 10px; }
+tooltip, tooltip.background { border-radius: 8px; background-color: rgba(255, 255, 255, 0.96); }
+
+/* switches like a phone */
+switch { min-width: 38px; min-height: 22px; border-radius: 12px; transition: background-color 180ms ease; }
+switch slider { min-width: 18px; min-height: 18px; border-radius: 50%; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); }
+scale slider { min-width: 18px; min-height: 18px; border-radius: 50%; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.3); border: none; }
+scale trough, progressbar trough { border-radius: 6px; min-height: 5px; }
+check { border-radius: 5px; }
+
+/* thin overlay scrollbars */
+scrollbar slider { min-width: 7px; min-height: 7px; border-radius: 8px; }

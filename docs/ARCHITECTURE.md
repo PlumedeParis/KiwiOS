@@ -180,6 +180,32 @@ French); icons are in `/usr/share/kiwi/store/icons`. `store-helper` prints
 
 ### Graphics
 
-Without 3D acceleration, labwc draws with `pixman` (software) and GTK 4 apps
-use their software renderer. Create `/etc/kiwi/hardware-graphics` to use the
-GPU (VirtualBox with *Enable 3D Acceleration*).
+At each login `kiwi-session` runs `/usr/libexec/kiwi/gpu-check`, which asks
+Mesa (through `ctypes` on libEGL/libGLESv2, without opening a window) for the
+OpenGL ES renderer. A real GPU (VirtualBox *Enable 3D Acceleration*, VMware,
+virgl) lets labwc and GTK 4 use it; software rendering (`llvmpipe`) or no
+OpenGL ES at all means labwc draws with `pixman` and GTK 4 with cairo. If
+labwc fails to start with the GPU, the session starts again in software mode
+(the failed log is kept in `~/.cache/labwc-gpu.log`). Force a choice with
+`/etc/kiwi/hardware-graphics` or `/etc/kiwi/software-graphics`.
+
+### Desktop (2.1 "glass")
+
+Kiwi OS 2 replaces the Lite taskbar with its own pieces, all in
+`debian/overlay` (Lite is unchanged):
+
+| Piece | Program | How |
+|---|---|---|
+| Top bar | Waybar (`/etc/xdg/waybar/config.jsonc`) | Kiwi menu button, active app name (`kiwi-pin active`, refreshed by signal 10 from the Dock), keyboard, network, volume, Control Center, clock |
+| Dock | `kiwi-dock` (Python, GTK 3 + gtk-layer-shell, cairo) | Draws everything in one surface. The window list comes from the `wlr-foreign-toplevel-management` protocol through `kiwi_toplevel.py`, a tiny Wayland client driven by the GLib main loop (no polling). Animations run on a 16 ms timer only while something moves. Settings: `/usr/share/kiwi/dock.json`, then `~/.config/kiwi/dock.json`; `SIGUSR1` reloads them |
+| Control Center, Kiwi menu | `kiwi-control`, `kiwi-control system` | Layer-shell overlay; network with `nmcli`, Do Not Disturb with `makoctl mode`, volume with `kiwi-volume`, power through the existing helpers |
+| Launchpad | `kiwi-menu` | Full-screen grid of every app (`Gio.AppInfo`) with search; right-click to add to or remove from the Dock |
+| Notifications | `mako` | Styled from `design/tokens.json`; Do Not Disturb is a mako mode |
+| Windows | labwc themes + GTK 3 theme | Rounded corners, shadows and traffic-light buttons (SVGs in `/usr/share/kiwi/theme/buttons`, linked into each labwc theme). GTK 3 apps get the same buttons in their header bars. `kiwi-appearance` sets the GTK theme through GSettings, which GTK 3 reads on Wayland |
+
+There is no real background blur: labwc 0.8 and its software renderer cannot
+blur what is behind a window. The glass look comes from translucent
+surfaces, a light rim, soft shadows and a soft wallpaper. labwc also has no
+open/minimise window animations; the panels fade in with GTK CSS transitions,
+which follow *Reduce motion* (`KIWI_MOTION=reduced` turns GTK animations off
+and makes the Dock's magnification instant, with no launch bounce).

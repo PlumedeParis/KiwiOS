@@ -5,6 +5,8 @@
     vmctl.py SOCKET keys KEY [KEY...]      press keys, e.g. ret, tab, ctrl-alt-f2, shift-a
     vmctl.py SOCKET type "some text"       type text (US keyboard layout)
     vmctl.py SOCKET click X Y [WIDTH HEIGHT]  left click at screen pixel X,Y (needs -device usb-tablet)
+    vmctl.py SOCKET rclick X Y [WIDTH HEIGHT] right click
+    vmctl.py SOCKET move X Y [WIDTH HEIGHT]   move the pointer
     vmctl.py SOCKET reset                  hard reset (like the reset button)
     vmctl.py SOCKET quit                   stop the VM
 
@@ -72,15 +74,19 @@ def screen_size(q):
     return w, h
 
 
-def click(q, x, y, w=None, h=None):
+def move(q, x, y, w=None, h=None):
     if not w:
         w, h = screen_size(q)
     ax, ay = int(x * 32767 / (w - 1)), int(y * 32767 / (h - 1))
     q.cmd("input-send-event", events=[{"type": "abs", "data": {"axis": "x", "value": ax}},
                                       {"type": "abs", "data": {"axis": "y", "value": ay}}])
+
+
+def click(q, x, y, w=None, h=None, button="left"):
+    move(q, x, y, w, h)
     time.sleep(0.1)
     for down in (True, False):
-        q.cmd("input-send-event", events=[{"type": "btn", "data": {"down": down, "button": "left"}}])
+        q.cmd("input-send-event", events=[{"type": "btn", "data": {"down": down, "button": button}}])
         time.sleep(0.08)
 
 
@@ -100,6 +106,10 @@ def main(argv):
         type_text(q, " ".join(args))
     elif op == "click":
         click(q, *map(int, args))
+    elif op == "rclick":
+        click(q, *map(int, args), button="right")
+    elif op == "move":
+        move(q, *map(int, args))
     elif op == "reset":
         q.cmd("system_reset")
     elif op == "quit":

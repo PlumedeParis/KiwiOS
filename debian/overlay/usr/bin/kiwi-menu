@@ -1,0 +1,261 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Kiwi OS 2 Launchpad: every app in a big grid, with search.
+
+Opens over the whole screen (Super key, Super+Space or the Launchpad icon in
+the Dock). Type to search, Enter opens the first result, Escape or a click on
+the background closes it. Right-click an app to add it to the Dock or remove it.
+Running it again while it is open closes it.
+"""
+import json
+import os
+import signal
+import sys
+
+sys.path.insert(0, "/usr/lib/kiwi")
+import gi  # noqa: E402
+
+from kiwi_common import Gdk, Gio, GLib, Gtk, add_css  # noqa: E402
+
+gi.require_version("GtkLayerShell", "0.1")
+from gi.repository import GtkLayerShell  # noqa: E402
+
+RUNTIME = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
+PIDFILE = os.path.join(RUNTIME, "kiwi-menu.pid")
+DOCK_CONFIG = os.path.join(GLib.get_user_config_dir(), "kiwi", "dock.json")
+DOCK_DEFAULTS = "/usr/share/kiwi/dock.json"
+APPEARANCE = os.path.join(GLib.get_user_config_dir(), "kiwi", "appearance.conf")
+FR = os.environ.get("LANG", "").startswith("fr")
+T = {"Search": "Rechercher", "No apps found": "Aucune application trouvée",
+     "Add to Dock": "Ajouter au Dock", "Remove from Dock": "Retirer du Dock", "Open": "Ouvrir"}
+
+
+def tr(s):
+    return T.get(s, s) if FR else s
+
+
+def light_style():
+    try:
+        with open(APPEARANCE) as f:
+            return any(line.strip() == "KIWI_STYLE=light" for line in f)
+    except OSError:
+        return False
+
+
+def toggle_existing():
+    try:
+        pid = int(open(PIDFILE).read().strip())
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            if b"kiwi-menu" not in f.read():
+                return False
+        os.kill(pid, signal.SIGTERM)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def dock_apps():
+    cfg = {"apps": []}
+    for path in (DOCK_DEFAULTS, DOCK_CONFIG):
+        try:
+            with open(path) as f:
+                cfg.update(json.load(f))
+        except (OSError, ValueError):
+            pass
+    return cfg
+
+
+def set_dock_apps(apps):
+    cfg = {}
+    try:
+        with open(DOCK_CONFIG) as f:
+            cfg = json.load(f)
+    except (OSError, ValueError):
+        pass
+    cfg["apps"] = apps
+    os.makedirs(os.path.dirname(DOCK_CONFIG), exist_ok=True)
+    with open(DOCK_CONFIG + ".tmp", "w") as f:
+        json.dump(cfg, f, indent=2)
+    os.replace(DOCK_CONFIG + ".tmp", DOCK_CONFIG)
+    try:
+        os.kill(int(open(os.path.join(RUNTIME, "kiwi-dock.pid")).read()), signal.SIGUSR1)
+    except (OSError, ValueError):
+        pass
+
+
+class Launchpad(Gtk.Window):
+    def __init__(self):
+        super().__init__(title="Launchpad")
+        GtkLayerShell.init_for_window(self)
+        GtkLayerShell.set_namespace(self, "kiwi-launchpad")
+        GtkLayerShell.set_layer(self, GtkLayerShell.Layer.OVERLAY)
+        for e in (GtkLayerShell.Edge.TOP, GtkLayerShell.Edge.BOTTOM, GtkLayerShell.Edge.LEFT,
+                  GtkLayerShell.Edge.RIGHT):
+            GtkLayerShell.set_anchor(self, e, True)
+        GtkLayerShell.set_exclusive_zone(self, -1)
+        GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.EXCLUSIVE)
+        visual = self.get_screen().get_rgba_visual()
+        if visual:
+            self.set_visual(visual)
+        self.get_style_context().add_class("kiwi-launchpad")
+
+        back = Gtk.EventBox(visible_window=False)
+        back.connect("button-press-event", self.on_background)
+        self.add(back)
+        self.content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=28)
+        self.content.get_style_context().add_class("lp-content")
+        back.add(self.content)
+
+        self.search = Gtk.SearchEntry(placeholder_text=tr("Search"), halign=Gtk.Align.CENTER)
+        self.search.set_size_request(300, -1)
+        self.search.get_style_context().add_class("lp-search")
+        self.search.connect("search-changed", lambda *_a: self.filter())
+        self.search.connect("activate", lambda *_a: self.launch_first())
+        self.content.pack_start(self.search, False, False, 0)
+
+        self.grid = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=7,
+                                min_children_per_line=3, homogeneous=True, row_spacing=18,
+                                column_spacing=10, valign=Gtk.Align.START, halign=Gtk.Align.CENTER,
+                                activate_on_single_click=True)
+        self.grid.set_filter_func(self.matches)
+        self.grid.connect("child-activated", lambda _g, child: self.launch(child.app))
+        sw = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        sw.add(self.grid)
+        sw.get_style_context().add_class("lp-scroll")
+        self.content.pack_start(sw, True, True, 0)
+        self.empty = Gtk.Label(label=tr("No apps found"))
+        self.empty.get_style_context().add_class("lp-empty")
+        self.content.pack_start(self.empty, False, False, 0)
+
+        self.apps = sorted((a for a in Gio.AppInfo.get_all() if a.should_show()),
+                           key=lambda a: a.get_display_name().lower())
+        for app in self.apps:
+            self.grid.add(self.tile(app))
+        self.connect("key-press-event", self.on_key)
+
+    def tile(self, app):
+        child = Gtk.FlowBoxChild()
+        child.app = app
+        child.get_style_context().add_class("lp-tile")
+        col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin=6)
+        icon = app.get_icon()
+        img = Gtk.Image.new_from_gicon(icon, Gtk.IconSize.DIALOG) if icon else \
+            Gtk.Image.new_from_icon_name("application-x-executable", Gtk.IconSize.DIALOG)
+        img.set_pixel_size(72)
+        col.add(img)
+        lbl = Gtk.Label(label=app.get_display_name(), justify=Gtk.Justification.CENTER,
+                        max_width_chars=12, ellipsize=3, lines=1)
+        lbl.get_style_context().add_class("lp-label")
+        col.add(lbl)
+        ev = Gtk.EventBox()
+        ev.add(col)
+        ev.connect("button-press-event", self.on_tile_press, app)
+        child.add(ev)
+        child.set_size_request(118, -1)
+        child.set_tooltip_text(app.get_description() or app.get_display_name())
+        return child
+
+    def on_tile_press(self, _w, event, app):
+        if event.button != 3:
+            return False
+        key = (app.get_id() or "")[:-8] if (app.get_id() or "").endswith(".desktop") else app.get_id()
+        apps = list(dock_apps().get("apps", []))
+        m = Gtk.Menu()
+        o = Gtk.MenuItem(label=tr("Open"))
+        o.connect("activate", lambda *_a: self.launch(app))
+        m.append(o)
+        if key in apps:
+            mi = Gtk.MenuItem(label=tr("Remove from Dock"))
+            mi.connect("activate", lambda *_a: set_dock_apps([a for a in apps if a != key]))
+        else:
+            mi = Gtk.MenuItem(label=tr("Add to Dock"))
+            mi.connect("activate", lambda *_a: set_dock_apps(apps + [key]))
+        m.append(mi)
+        m.show_all()
+        m.attach_to_widget(self, None)
+        m.popup_at_pointer(event)
+        return True
+
+    def on_background(self, _w, event):
+        if event.button == 1:
+            Gtk.main_quit()
+        return True
+
+    def matches(self, child):
+        q = self.search.get_text().strip().lower()
+        if not q:
+            return True
+        a = child.app
+        hay = " ".join(filter(None, [a.get_display_name(), a.get_description() or "",
+                                     " ".join(a.get_keywords() if hasattr(a, "get_keywords") else [])]))
+        return q in hay.lower()
+
+    def filter(self):
+        self.grid.invalidate_filter()
+        self.empty.set_visible(not any(self.matches(c) for c in self.grid.get_children()))
+
+    def launch_first(self):
+        for c in self.grid.get_children():
+            if self.matches(c):
+                self.launch(c.app)
+                return
+
+    def launch(self, app):
+        try:
+            app.launch([], Gdk.Display.get_default().get_app_launch_context())
+        except GLib.Error:
+            pass
+        Gtk.main_quit()
+
+    def on_key(self, _w, event):
+        name = Gdk.keyval_name(event.keyval)
+        if name in ("Escape", "Super_L"):
+            Gtk.main_quit()
+            return True
+        if not self.search.has_focus() and event.string and event.string.isprintable():
+            self.search.grab_focus()
+        return False
+
+
+def main():
+    if toggle_existing():
+        return 0
+    with open(PIDFILE, "w") as f:
+        f.write(str(os.getpid()))
+    signal.signal(signal.SIGTERM, lambda *_a: GLib.idle_add(Gtk.main_quit))
+    Gtk.init(sys.argv)
+    light = light_style()
+    scrim = "rgba(236, 240, 247, 0.72)" if light else "rgba(8, 10, 16, 0.62)"
+    fg = "#15171B" if light else "#FFFFFF"
+    add_css(f"""
+    window.kiwi-launchpad {{ background-color: {scrim}; }}
+    .lp-content {{ padding: 56px 96px 40px 96px; opacity: 0; transition: opacity 180ms ease-out; }}
+    .lp-content.shown {{ opacity: 1; }}
+    .lp-search {{ border-radius: 10px; min-height: 32px; color: {fg};
+                  background-color: {'rgba(255,255,255,0.75)' if light else 'rgba(255,255,255,0.12)'};
+                  border: 1px solid {'rgba(0,0,0,0.08)' if light else 'rgba(255,255,255,0.16)'}; box-shadow: none; }}
+    .lp-search image {{ color: {fg}; opacity: 0.6; }}
+    .lp-scroll, .lp-scroll viewport, .lp-scroll flowbox {{ background: transparent; }}
+    .lp-tile {{ border-radius: 16px; padding: 6px; transition: background-color 150ms ease; }}
+    .lp-tile:hover, .lp-tile:focus {{ background-color: {'rgba(0,0,0,0.06)' if light else 'rgba(255,255,255,0.10)'}; }}
+    .lp-tile:active image {{ opacity: 0.7; }}
+    .lp-label {{ color: {fg}; font-size: 12px; {'' if light else 'text-shadow: 0 1px 2px rgba(0,0,0,0.6);'} }}
+    .lp-empty {{ color: {fg}; opacity: 0.7; font-size: 15px; }}
+    """)
+    win = Launchpad()
+    win.show_all()
+    win.empty.hide()
+    win.search.grab_focus()
+    GLib.timeout_add(16, lambda: win.content.get_style_context().add_class("shown") or False)
+    try:
+        Gtk.main()
+    finally:
+        try:
+            os.unlink(PIDFILE)
+        except OSError:
+            pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

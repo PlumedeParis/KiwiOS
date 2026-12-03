@@ -30,16 +30,27 @@ Kiwi OS comes in two editions:
   your account: name, user name, password and computer name. The account is
   an administrator.
 - **Login and lock screens** with your password; Log out, Restart and Shut down
-  from the Start menu or the login screen.
+  from the Kiwi menu (top left) or the login screen.
 - **Firefox** with DuckDuckGo, uBlock Origin, strict tracking protection, no
   telemetry or sponsored content, and Private windows.
 - **Kiwi Store.** 25 hand-picked apps in 7 categories (Discord, Telegram,
   Spotify, VLC, LibreOffice, GIMP, VS Code...), and small free games: Freedoom
-  (Doom), Trigger Rally, Speed Dreams, 2048, Mines, Solitaire. Install, open and remove them in one click, with progress; install
-  all updates from the Updates tab. Apps come from Debian and Flathub.
+  (Doom), Trigger Rally, 2048, Mines, Solitaire. Install, open and remove them in one click, with progress; install
+  all updates from the Updates tab. Apps come from Debian and Flathub. The
+  Store checks free disk space first and warns when a game needs 3D
+  acceleration that is turned off.
 - **Automatic security updates** (can be turned off during the first start).
-- **The Kiwi desktop**: taskbar, Start menu, Files, Text Editor, Image Viewer,
-  Calculator, System Monitor, Screenshot and Settings, in English and French.
+- **The Kiwi glass desktop** (new in 2.1): a translucent top bar with the
+  Kiwi menu, the active app and a Control Center; a floating Dock with
+  magnification, running-app dots and a Trash; Launchpad with search; windows
+  with rounded corners, soft shadows and red/yellow/green buttons; glass
+  notifications; Dark and Light styles; colourful app icons and the new Flow
+  wallpaper. Apps: Files (with Trash), Text Editor, Image Viewer, Calculator,
+  System Monitor, Screenshot and Settings, in English and French.
+- **Light on resources**: no blur or GPU effects are required; the Dock and
+  top bar sleep when nothing changes, and the desktop uses the GPU only when
+  the virtual machine really has 3D acceleration.
+  Tips: [Best performance](docs/INSTALL.md#best-performance).
 - **VirtualBox integration**: mouse integration, automatic screen resize,
   shared clipboard, shared folders.
 

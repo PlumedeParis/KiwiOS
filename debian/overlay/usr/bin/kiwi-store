@@ -54,6 +54,26 @@ T = {
         "l’accélération 3D » dans les paramètres d’affichage de la machine virtuelle ; ils peuvent "
         "malgré tout être lents.",
     "MB": "Mo", "GB": "Go",
+    "Not enough free space": "Pas assez d’espace libre",
+    "3D acceleration is off": "L’accélération 3D est désactivée",
+    "{name} needs 3D acceleration and may not start without it. Shut down Kiwi OS, then in VirtualBox open "
+    "Settings > Display and tick “Enable 3D Acceleration”. Install anyway?":
+        "{name} a besoin de l’accélération 3D et risque de ne pas démarrer sans elle. Éteignez Kiwi OS, puis "
+        "dans VirtualBox ouvrez Configuration > Affichage et cochez « Activer l’accélération 3D ». "
+        "Installer quand même ?",
+    "Install Anyway": "Installer quand même",
+    "{name} needs about {need}, but only {free} is free on this computer. Remove apps you no longer use, "
+    "empty the Trash, or give the virtual machine a bigger disk.":
+        "{name} a besoin d’environ {need}, mais il ne reste que {free} de libre sur cet ordinateur. "
+        "Supprimez des applications inutilisées, videz la Corbeille ou agrandissez le disque de la "
+        "machine virtuelle.",
+    "Updates need at least {need} of free space, but only {free} is free. Remove apps you no longer use "
+    "or empty the Trash, then try again.":
+        "Les mises à jour ont besoin d’au moins {need} d’espace libre, mais il ne reste que {free}. "
+        "Supprimez des applications inutilisées ou videz la Corbeille, puis réessayez.",
+    "The disk is full. Free some space (remove apps or empty the Trash) and try again.":
+        "Le disque est plein. Libérez de l’espace (supprimez des applications ou videz la Corbeille) "
+        "et réessayez.",
 }
 
 
@@ -64,6 +84,32 @@ def t(text, **kw):
 
 def size_text(mb):
     return f"{mb / 1000:.1f} {t('GB')}" if mb >= 1000 else f"{mb} {t('MB')}"
+
+
+def free_mb():
+    """Free space for apps (Debian packages and Flatpak both live on the system disk)."""
+    st = os.statvfs("/var/lib" if os.path.isdir("/var/lib") else "/")
+    return st.f_bavail * st.f_frsize // 1_000_000
+
+
+def space_needed(app):
+    """Download + unpacked size, with a safety margin for apt and Flatpak."""
+    return int(app["size"] * 1.6) + 300
+
+
+_HAS_3D = None
+
+
+def has_3d():
+    """True when the virtual machine has real 3D acceleration (checked once)."""
+    global _HAS_3D
+    if _HAS_3D is None:
+        try:
+            _HAS_3D = subprocess.run(["/usr/libexec/kiwi/gpu-check"], capture_output=True, timeout=15,
+                                     env=dict(os.environ, EGL_LOG_LEVEL="fatal")).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            _HAS_3D = True      # unknown: do not warn
+    return _HAS_3D
 
 
 def is_admin():
@@ -232,7 +278,7 @@ class Store(Gtk.ApplicationWindow):
             col.add(banner)
         self.sections = []
         for cat in self.catalog["categories"]:
-            apps = [a for a in self.catalog["apps"] if a["category"] == cat["id"]]
+            apps = [a for a in self.catalog["apps"] if a["category"] == cat["id"] and not a.get("retired")]
             if not apps:
                 continue
             title = heading(cat["fr"] if is_french() else cat["en"], "title-2")
@@ -247,6 +293,10 @@ class Store(Gtk.ApplicationWindow):
             col.add(title)
             col.add(flow)
             self.sections.append((title, flow, apps))
+        # retired apps are no longer offered, but stay removable from "Installed"
+        for a in self.catalog["apps"]:
+            if a.get("retired"):
+                self.cards[a["id"]] = AppCard(self, a)
         self.no_match = dim(t("No apps match your search."))
         self.no_match.set_no_show_all(True)
         col.add(self.no_match)
@@ -376,6 +426,24 @@ class Store(Gtk.ApplicationWindow):
             self.queue("remove", card)
 
     def queue(self, action, card):
+        free = free_mb()
+        if action == "install" and card and free < space_needed(card.app):
+            message(self, t("Not enough free space"),
+                    t("{name} needs about {need}, but only {free} is free on this computer. Remove apps you no "
+                      "longer use, empty the Trash, or give the virtual machine a bigger disk.",
+                      name=card.name, need=size_text(space_needed(card.app)), free=size_text(free)))
+            return
+        if action == "install" and card and card.app.get("needs_3d") and not has_3d():
+            if not confirm(self, t("3D acceleration is off"),
+                           t("{name} needs 3D acceleration and may not start without it. Shut down Kiwi OS, then "
+                             "in VirtualBox open Settings > Display and tick “Enable 3D Acceleration”. Install "
+                             "anyway?", name=card.name), t("Install Anyway")):
+                return
+        if action == "update" and free < 800:
+            message(self, t("Not enough free space"),
+                    t("Updates need at least {need} of free space, but only {free} is free. Remove apps you no "
+                      "longer use or empty the Trash, then try again.", need=size_text(800), free=size_text(free)))
+            return
         if card:
             card.busy = True
             card.refresh(getattr(card, "installed", False))
@@ -454,8 +522,13 @@ class Store(Gtk.ApplicationWindow):
             if not ok:
                 title = t("Could not install {name}" if action == "install" else "Could not remove {name}",
                           name=card.name)
-                detail = t("Check your internet connection and try again.") \
-                    if error and ("network" in error.lower() or "resolve" in error.lower()) else (error or "")
+                low = (error or "").lower()
+                if "no space" in low or ("not enough" in low and "space" in low):
+                    detail = t("The disk is full. Free some space (remove apps or empty the Trash) and try again.")
+                elif "network" in low or "resolve" in low:
+                    detail = t("Check your internet connection and try again.")
+                else:
+                    detail = error or ""
                 message(self, title, detail)
         else:
             self.update_bar.hide()
@@ -466,7 +539,10 @@ class Store(Gtk.ApplicationWindow):
                 self.show_last_update()
                 self.update_status.set_text(t("Everything is up to date.") + "  " + self.update_status.get_text())
             else:
-                self.update_status.set_text("")
+                low = (error or "").lower()
+                self.update_status.set_text(
+                    t("The disk is full. Free some space (remove apps or empty the Trash) and try again.")
+                    if "no space" in low else "")
                 message(self, t("Could not install the updates"), error or "")
         self.next_job()
         return False

@@ -172,6 +172,10 @@ done
 put "$FULL" /
 chmod 0755 /usr/bin/kiwi-* /usr/libexec/kiwi/*
 chmod 0440 /etc/sudoers.d/kiwi
+# traffic-light window buttons for every Kiwi window theme
+for t in /usr/share/themes/Kiwi*/openbox-3; do
+	ln -sf /usr/share/kiwi/theme/buttons/*.svg "$t/"
+done
 # the first-run screens of the live edition are replaced by kiwi-oobe
 rm -f /usr/share/applications/org.kiwios.Setup.desktop
 find /usr/lib/kiwi -name '__pycache__' -prune -exec rm -rf {} +

@@ -1,8 +1,10 @@
 #!/usr/bin/python3
 # SPDX-License-Identifier: MIT
 """Kiwi OS Settings: appearance, keyboard, language, network, sound, display, about."""
+import json
 import os
 import re
+import signal
 import subprocess
 import sys
 
@@ -45,6 +47,41 @@ LAYOUTS = [
 LANGUAGES = [("en_US.UTF-8", "English"), ("fr_FR.UTF-8", "Français")]
 WALLPAPERS = [("slate", "Slate"), ("contour", "Contour"), ("grid", "Grid"),
               ("arcs", "Arcs"), ("dune", "Dune"), ("prism", "Prism")]
+if os.path.exists(f"{BACKGROUNDS}/flow-dark-1080p.jpg"):
+    WALLPAPERS.insert(0, ("flow", "Flow"))
+DOCK_CONFIG = os.path.join(CONFIG_DIR, "dock.json")
+DOCK_DEFAULTS = "/usr/share/kiwi/dock.json"
+HAS_DOCK = os.path.exists("/usr/bin/kiwi-dock")
+
+
+def dock_settings():
+    cfg = {"size": "medium", "magnification": True, "position": "bottom"}
+    for path in (DOCK_DEFAULTS, DOCK_CONFIG):
+        try:
+            with open(path) as f:
+                cfg.update(json.load(f))
+        except (OSError, ValueError):
+            pass
+    return cfg
+
+
+def save_dock_setting(key, value):
+    cfg = {}
+    try:
+        with open(DOCK_CONFIG) as f:
+            cfg = json.load(f)
+    except (OSError, ValueError):
+        cfg = {k: v for k, v in dock_settings().items()}
+    cfg[key] = value
+    os.makedirs(CONFIG_DIR, exist_ok=True)
+    with open(DOCK_CONFIG + ".tmp", "w") as f:
+        json.dump(cfg, f, indent=2)
+    os.replace(DOCK_CONFIG + ".tmp", DOCK_CONFIG)
+    try:
+        pid = int(open(os.path.join(GLib.get_user_runtime_dir(), "kiwi-dock.pid")).read())
+        os.kill(pid, signal.SIGUSR1)
+    except (OSError, ValueError):
+        pass
 
 
 # ------------------------------------------------------------------ helpers
@@ -144,8 +181,12 @@ class Settings(Gtk.ApplicationWindow):
         box.pack_start(self.stack, True, True, 0)
         self.add(box)
 
+        pages = [("appearance", _("Appearance"), self.page_appearance)]
+        if HAS_DOCK:
+            pages.append(("dock", _("Desktop & Dock"), self.page_dock))
+            pages.append(("notifications", _("Notifications"), self.page_notifications))
         for name, title, builder in (
-                ("appearance", _("Appearance"), self.page_appearance),
+                *pages,
                 ("keyboard", _("Keyboard"), self.page_keyboard),
                 ("language", _("Language"), self.page_language),
                 ("network", _("Network"), self.page_network),
@@ -234,6 +275,52 @@ class Settings(Gtk.ApplicationWindow):
         add = Gtk.Button(label=_("Add Picture…"), halign=Gtk.Align.START)
         add.connect("clicked", self.on_add_picture)
         page.section(_("Wallpaper"), flow, add)
+        return page
+
+    # ------------------------------------------------------------ dock
+    def page_dock(self, title):
+        page = Page(title)
+        cfg = dock_settings()
+
+        def choice(options, current, callback):
+            box = Gtk.Box(spacing=8, homogeneous=True)
+            group = None
+            for key, label in options:
+                rb = Gtk.RadioButton.new_with_label_from_widget(group, label)
+                rb.set_mode(False)
+                rb.get_style_context().add_class("kiwi-choice")
+                group = group or rb
+                rb.set_active(key == current)
+                rb.connect("toggled", lambda b, k=key: b.get_active() and callback(k))
+                box.pack_start(rb, True, True, 0)
+            return box
+
+        page.section(_("Dock size"), choice((("small", _("Small")), ("medium", _("Medium")), ("large", _("Large"))),
+                                            cfg.get("size"), lambda k: save_dock_setting("size", k)))
+        page.section(_("Position on screen"),
+                     choice((("left", _("Left")), ("bottom", _("Bottom")), ("right", _("Right"))),
+                            cfg.get("position"), lambda k: save_dock_setting("position", k)))
+        mag = Gtk.Switch(active=bool(cfg.get("magnification", True)))
+        mag.connect("notify::active", lambda sw, *_a: save_dock_setting("magnification", sw.get_active()))
+        motion = Gtk.Switch(active=appearance("motion") == "reduced")
+        motion.connect("notify::active",
+                       lambda sw, *_a: spawn("kiwi-appearance", "set", "motion",
+                                             "reduced" if sw.get_active() else "full"))
+        page.section(_("Effects"), card(
+            row(_("Magnification"), mag, _("Icons grow when the pointer is over them.")),
+            row(_("Reduce motion"), motion, _("Fewer animations: menus and panels appear at once."))))
+        page.section(None, dim(_("Tip: right-click an app in the Dock or in Launchpad to keep it in the Dock.")))
+        return page
+
+    # ------------------------------------------------------------ notifications
+    def page_notifications(self, title):
+        page = Page(title)
+        dnd = Gtk.Switch(active="do-not-disturb" in sh("makoctl", "mode").split())
+        dnd.connect("notify::active", lambda sw, *_a: sh("makoctl", "mode", "-a" if sw.get_active() else "-r",
+                                                         "do-not-disturb"))
+        page.section(_("Do Not Disturb"), card(
+            row(_("Do Not Disturb"), dnd, _("Notifications are not shown while this is on."))),
+            dim(_("Also in Control Center (top right of the screen).")))
         return page
 
     def on_accent(self, button, key):
