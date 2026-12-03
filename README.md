@@ -35,7 +35,7 @@ Kiwi OS comes in two editions:
   telemetry or sponsored content, and Private windows.
 - **Kiwi Store.** 26 hand-picked apps in 7 categories (Discord, Telegram,
   Spotify, VLC, LibreOffice, GIMP, VS Code...), and small free games: Freedoom
-  (Doom), Extreme Tux Racer, Dust Racing 2D, 2048, Mines, Solitaire. Install, open and remove them in one click, with progress; install
+  (Doom), Trigger Rally, Speed Dreams, Dust Racing 2D, 2048, Mines, Solitaire. Install, open and remove them in one click, with progress; install
   all updates from the Updates tab. Apps come from Debian and Flathub.
 - **Automatic security updates** (can be turned off during the first start).
 - **The Kiwi desktop**: taskbar, Start menu, Files, Text Editor, Image Viewer,
