@@ -27,7 +27,7 @@ small live system, continues alongside it.
 - Automatic security updates (unattended-upgrades).
 - `make full` builds the Kiwi OS 2 ISO.
 - Store games, all free: Freedoom (the Doom engine with free levels, played
-  with Crispy Doom), Trigger Rally, Speed Dreams, Dust Racing 2D and 2048.
+  with Crispy Doom), Trigger Rally, Speed Dreams and 2048.
   Useful extras: Drawing (simple paint) and Xournal++ (notes, PDF signing).
 
 ### Changed

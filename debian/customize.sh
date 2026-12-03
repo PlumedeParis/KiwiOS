@@ -49,7 +49,6 @@ kernel/net/wireless kernel/sound/soc'
 cat > /etc/dpkg/dpkg.cfg.d/kiwi-menu <<'EOF'
 path-exclude=/usr/share/applications/io.github.fabiangreffrath.*.desktop
 path-exclude=/usr/share/applications/screensavers/io.github.fabiangreffrath.*
-path-exclude=/usr/share/applications/dustrac-editor.desktop
 EOF
 # the same for what the base system already installed
 find /usr/share/locale -mindepth 1 -maxdepth 1 ! -name locale.alias ! -name 'en*' ! -name 'fr*' -exec rm -rf {} +
