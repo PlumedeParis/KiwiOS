@@ -62,7 +62,14 @@ keyring() {
 		dpkg-deb -x "$dir/k.deb" "$dir/x"
 		echo ok > "$dir/keyring.ok"
 	fi
-	echo "$dir/x/usr/share/keyrings"
+	# apt checks signatures as the unprivileged _apt user: the keys must be in a
+	# folder everyone can read (CI runners keep the work folder in a private home)
+	local pub=/tmp/kiwi-build-keyrings
+	rm -rf "$pub"
+	install -d -m 0755 "$pub"
+	cp -L "$dir"/x/usr/share/keyrings/*.gpg "$pub/"
+	chmod 0644 "$pub"/*
+	echo "$pub"
 }
 
 # --------------------------------------------------------------------------- base
