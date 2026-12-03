@@ -137,7 +137,9 @@ def flatpak_run(args, start, end):
 def install(app):
     if app["source"] == "debian":
         apt_update(start=0, end=10)
-        apt_run(["install", *app["packages"]], 10, 100)
+        # "no_recommends": leave out optional extras that would make the app much bigger
+        extra = ["--no-install-recommends"] if app.get("no_recommends") else []
+        apt_run(["install", *extra, *app["packages"]], 10, 100)
     else:
         say("STATUS", "download")
         say("PROGRESS", 0)

@@ -28,6 +28,10 @@ def main():
     failed = []
     for app in catalog["apps"]:
         ref = app.get("ref") or app.get("icon_ref")
+        if not ref:
+            # not on Flathub: the icon was taken from the Debian package by hand
+            print(f"  {app['id']:16} kept (no Flathub icon)")
+            continue
         try:
             info = json.loads(get(f"https://flathub.org/api/v2/appstream/{ref}"))
             icons = [i for i in info.get("icons", []) if i.get("width") == 128 and not i.get("scale")]
