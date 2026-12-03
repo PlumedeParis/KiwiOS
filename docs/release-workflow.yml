@@ -1,0 +1,116 @@
+# Build the Kiwi OS 2 ISO from the KiwiOS repository and publish it as a
+# release of this repository. Nothing big is stored in git: GitHub builds the
+# ISO on its own computers (about 30 minutes) and attaches it to the release.
+#
+# Run it: Actions -> "Build and publish Kiwi OS 2" -> Run workflow.
+# Needs the secret KIWIOS_TOKEN (a token that can read the KiwiOS repository).
+name: Build and publish Kiwi OS 2
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "KiwiOS branch or tag to build (empty = default branch)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-kiwios2
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Get this repository (release notes)
+        uses: actions/checkout@v4
+
+      - name: Get the Kiwi OS source
+        uses: actions/checkout@v4
+        with:
+          repository: PlumedeParis/KiwiOS
+          ref: ${{ inputs.ref }}
+          token: ${{ secrets.KIWIOS_TOKEN }}
+          path: kiwios
+
+      - name: Read the version
+        id: version
+        run: |
+          v="$(cat kiwios/VERSION)"
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          if gh release view "v$v" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::Release v$v already exists. Change VERSION in KiwiOS, or delete the release first."
+            exit 1
+          fi
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc \
+                      /opt/hostedtoolcache/CodeQL /usr/local/share/boost || true
+          df -h /
+
+      - name: Install the build tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            mmdebstrap squashfs-tools xorriso mtools dosfstools \
+            grub-common grub-pc-bin grub-efi-amd64-bin \
+            qemu-system-x86 ovmf curl ca-certificates
+
+      - name: Build the ISO
+        working-directory: kiwios
+        run: sudo debian/build.sh all
+
+      - name: Name the ISO and make the checksum
+        id: iso
+        run: |
+          v="${{ steps.version.outputs.version }}"
+          mkdir -p release
+          name="kiwios-$v-x86_64.iso"
+          sudo mv kiwios/out/kiwios-full.iso "release/$name"
+          sudo chown "$(id -u):$(id -g)" "release/$name"
+          (cd release && sha256sum "$name" > "$name.sha256" && cat "$name.sha256")
+          ls -lh release
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - name: Boot test (the installer must appear)
+        run: |
+          sudo chmod 666 /dev/kvm 2>/dev/null || true
+          accel=tcg; [ -w /dev/kvm ] && accel=kvm
+          qemu-img create -q -f qcow2 disk.qcow2 32G
+          timeout 900 qemu-system-x86_64 -machine q35,accel=$accel -cpu max -smp 2 -m 4096 \
+            -cdrom "release/${{ steps.iso.outputs.name }}" -drive file=disk.qcow2,if=virtio \
+            -display none -nic user,model=e1000 -serial file:serial.log -monitor none &
+          for i in $(seq 1 180); do
+            grep -aq KIWIOS-SCREEN-installer serial.log 2>/dev/null && break
+            sleep 5
+          done
+          kill %1 || true
+          grep -a KIWIOS serial.log || true
+          grep -aq KIWIOS-SCREEN-installer serial.log || { echo "::error::The installer did not start"; tail -50 serial.log; exit 1; }
+
+      - name: Release notes
+        run: |
+          v="${{ steps.version.outputs.version }}"
+          if [ -f "$v/RELEASE-NOTES.md" ]; then
+            cp "$v/RELEASE-NOTES.md" notes.md
+          else
+            # the version's section of the KiwiOS changelog
+            awk -v v="$v" '$0 ~ "^## \\[" v "\\]" {on=1; next} on && /^## \[/ {exit} on' \
+              kiwios/CHANGELOG.md > notes.md
+            printf '\nInstall guide: see docs/INSTALL.md in the Kiwi OS source.\n' >> notes.md
+          fi
+          cat notes.md
+
+      - name: Publish the release
+        run: |
+          v="${{ steps.version.outputs.version }}"
+          gh release create "v$v" release/*.iso release/*.sha256 \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "Kiwi OS $v" --notes-file notes.md

@@ -10,7 +10,7 @@ Kiwi OS comes in two editions:
 | | **Kiwi OS 2** | **Kiwi OS Lite** |
 |---|---|---|
 | Works like | Windows in a virtual machine: install once, it keeps your files, apps and settings | A live disc: nothing is installed, nothing is kept |
-| Download | `kiwios-2.x-x86_64.iso`, about 740 MB | `kiwios-1.x-x86_64.iso`, about 80 MB |
+| Download | `kiwios-2.x-x86_64.iso`, about 500 MB | `kiwios-1.x-x86_64.iso`, about 80 MB |
 | Base | Debian 13 "trixie" | Buildroot |
 | Browser | Firefox (DuckDuckGo, uBlock Origin, tracking protection) | NetSurf |
 | Apps | Kiwi Store: install and remove apps (Debian and Flathub) | Built-in apps only |

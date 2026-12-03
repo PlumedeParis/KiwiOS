@@ -10,7 +10,7 @@ computer, Windows and your files are not changed.
 ## What you need
 
 - [VirtualBox](https://www.virtualbox.org) 7.0 or later
-- `kiwios-2.0.0-x86_64.iso` (about 740 MB)
+- `kiwios-2.0.0-x86_64.iso` (about 500 MB)
 - 4 GB of free memory and about 30 GB of free disk space on your computer
 
 ## 1. Create the virtual machine
