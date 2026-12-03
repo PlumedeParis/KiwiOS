@@ -21,7 +21,7 @@ small live system, continues alongside it.
 - Login screen with your account and password; Restart and Shut down.
 - Firefox (ESR) as the web browser: DuckDuckGo, uBlock Origin, strict
   tracking protection, no telemetry or sponsored content, the Kiwi start page.
-- Kiwi Store: 26 apps in 7 categories from Debian and Flathub, with Install,
+- Kiwi Store: 25 apps in 7 categories from Debian and Flathub, with Install,
   Open and Remove buttons, progress, an Installed tab and an Updates tab that
   installs all updates. Only administrators can install apps.
 - Automatic security updates (unattended-upgrades).

@@ -33,7 +33,7 @@ Kiwi OS comes in two editions:
   from the Start menu or the login screen.
 - **Firefox** with DuckDuckGo, uBlock Origin, strict tracking protection, no
   telemetry or sponsored content, and Private windows.
-- **Kiwi Store.** 26 hand-picked apps in 7 categories (Discord, Telegram,
+- **Kiwi Store.** 25 hand-picked apps in 7 categories (Discord, Telegram,
   Spotify, VLC, LibreOffice, GIMP, VS Code...), and small free games: Freedoom
   (Doom), Trigger Rally, Speed Dreams, 2048, Mines, Solitaire. Install, open and remove them in one click, with progress; install
   all updates from the Updates tab. Apps come from Debian and Flathub.
