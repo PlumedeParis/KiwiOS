@@ -3,7 +3,7 @@
 # ISO on its own computers (about 30 minutes) and attaches it to the release.
 #
 # Run it: Actions -> "Build and publish Kiwi OS 2" -> Run workflow.
-# Needs the secret KIWIOS_TOKEN (a token that can read the KiwiOS repository).
+# KiwiOS must be public (no token needed).
 name: Build and publish Kiwi OS 2
 
 on:
@@ -36,7 +36,6 @@ jobs:
         with:
           repository: PlumedeParis/KiwiOS
           ref: ${{ inputs.ref }}
-          token: ${{ secrets.KIWIOS_TOKEN }}
           path: kiwios
 
       - name: Read the version
