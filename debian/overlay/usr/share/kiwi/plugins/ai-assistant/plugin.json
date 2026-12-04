@@ -1,0 +1,16 @@
+{
+ "id": "ai-assistant",
+ "name": "Kiwi AI",
+ "name_fr": "Kiwi IA",
+ "description": "A private assistant that runs on this computer. It answers questions and can open apps, find files and change settings after you allow it.",
+ "description_fr": "Un assistant privé qui fonctionne sur cet ordinateur. Il répond aux questions et peut ouvrir des applications, trouver des fichiers et changer des réglages après votre accord.",
+ "version": "1.0",
+ "author": "Kiwi OS",
+ "stop": "./kiwi-ai --quit",
+ "bar": {
+  "icon": "sparkles",
+  "tooltip": "Kiwi AI",
+  "tooltip_fr": "Kiwi IA",
+  "click": "./kiwi-ai --toggle"
+ }
+}

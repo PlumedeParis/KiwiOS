@@ -1,0 +1,784 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Kiwi AI: a private assistant that runs on this computer (Kiwi OS plugin).
+
+The model (Qwen3.5 2B or 4B, Apache 2.0) and llama.cpp's llama-server were
+downloaded by the Kiwi Store into /var/lib/kiwi/plugins/ai-assistant/. Nothing
+leaves the computer: the server listens on 127.0.0.1 only.
+
+    kiwi-ai --toggle    show or hide the panel (the top-bar button)
+    kiwi-ai --quit      close it and unload the model
+
+The server starts when the panel opens and stops 10 minutes after it was last
+used, so the model only takes memory while you use it. The assistant can do
+things through a few tools (open an app, find files, change the style...):
+anything that changes something shows a card first, and only runs when you
+click Allow. Looking things up (files, system information) needs no click.
+"""
+import json
+import os
+import re
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+
+sys.path.insert(0, "/usr/lib/kiwi")
+import gi  # noqa: E402
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("GtkLayerShell", "0.1")
+from gi.repository import Gdk, Gio, GLib, Gtk, GtkLayerShell, Pango  # noqa: E402
+
+try:
+    from kiwi_tokens import TOKENS  # noqa: E402
+except ImportError:
+    TOKENS = {"accents": {}}
+
+PID = "ai-assistant"
+STATE = os.environ.get("KIWI_PLUGIN_STATE") or f"/var/lib/kiwi/plugins/{PID}"
+SERVER = os.path.join(STATE, "llama", "llama-server")
+RUNTIME = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
+PIDFILE = os.path.join(RUNTIME, "kiwi-ai.pid")
+CONFIG_DIR = os.path.join(GLib.get_user_config_dir(), "kiwi")
+APPEARANCE = os.path.join(CONFIG_DIR, "appearance.conf")
+FR = os.environ.get("LANG", "").startswith("fr")
+IDLE_QUIT = 10 * 60          # seconds hidden before the model is unloaded
+CONTEXT = 6144
+HOME = os.path.expanduser("~")
+MAX_ROUNDS = 4               # tool rounds per question, so the model cannot loop
+
+T = {
+    "Kiwi AI": "Kiwi IA",
+    "Ask me anything…": "Demandez-moi ce que vous voulez…",
+    "Starting Kiwi AI…": "Démarrage de Kiwi IA…",
+    "Kiwi AI could not start.": "Kiwi IA n’a pas pu démarrer.",
+    "Kiwi AI is not installed. Install it from the Kiwi Store (Plugins).":
+        "Kiwi IA n’est pas installé. Installez-le depuis le Kiwi Store (Modules).",
+    "New Chat": "Nouvelle conversation", "Change Model…": "Changer de modèle…",
+    "Allow": "Autoriser", "Don’t Allow": "Refuser", "Stop": "Arrêter",
+    "Hi! I’m Kiwi AI. I run on this computer, so what you write stays here. "
+    "Ask me a question, or ask me to open an app, find a file or change a setting.":
+        "Bonjour ! Je suis Kiwi IA. Je fonctionne sur cet ordinateur : ce que vous écrivez reste ici. "
+        "Posez-moi une question, ou demandez-moi d’ouvrir une application, de trouver un fichier ou de "
+        "changer un réglage.",
+    "Kiwi AI wants to:": "Kiwi IA veut :",
+    "Done.": "Fait.", "Not allowed.": "Refusé.",
+    "Open {name}": "Ouvrir {name}", "Open “{path}”": "Ouvrir « {path} »",
+    "Switch to the {style} style": "Passer au style {style}",
+    "Set the volume to {n} %": "Régler le volume à {n} %",
+    "Change the wallpaper to {name}": "Changer le fond d’écran pour {name}",
+    "Take a screenshot": "Faire une capture d’écran",
+    "Open Settings ({page})": "Ouvrir les Réglages ({page})",
+    "Searching for “{q}”…": "Recherche de « {q} »…",
+    "Thinking…": "Réflexion…",
+    "dark": "sombre", "light": "clair", "highcontrast": "contraste élevé",
+    "Small model": "Petit modèle", "Large model": "Grand modèle",
+}
+
+
+def tr(s, **kw):
+    s = T.get(s, s) if FR else s
+    return s.format(**kw) if kw else s
+
+
+def appearance(key, default):
+    try:
+        with open(APPEARANCE) as f:
+            for line in f:
+                if line.startswith(key + "="):
+                    return line.split("=", 1)[1].strip().strip("'")
+    except OSError:
+        pass
+    return default
+
+
+def installed():
+    try:
+        with open(os.path.join(STATE, "installed.json")) as f:
+            choice = json.load(f).get("choice") or "small"
+    except (OSError, ValueError):
+        return None, None
+    model = os.path.join(STATE, f"model-{choice}.gguf")
+    if os.path.exists(SERVER) and os.path.exists(model):
+        return choice, model
+    return choice, None
+
+
+def wallpapers():
+    names = []
+    try:
+        for n in sorted(os.listdir("/usr/share/backgrounds/kiwi")):
+            m = re.match(r"^([a-z]+)-dark-1080p\.jpg$", n)
+            if m:
+                names.append(m.group(1))
+    except OSError:
+        pass
+    return names
+
+
+# ------------------------------------------------------------------ the tools
+def tool_specs():
+    def fn(name, desc, props=None, required=()):
+        return {"type": "function", "function": {
+            "name": name, "description": desc,
+            "parameters": {"type": "object", "properties": props or {}, "required": list(required)}}}
+    return [
+        fn("open_app", "Open an application installed on this computer.",
+           {"name": {"type": "string", "description": "app name, e.g. Firefox, Files, Calculator"}}, ["name"]),
+        fn("find_files", "Search the user's home folder for files or folders whose name contains a word.",
+           {"query": {"type": "string"}}, ["query"]),
+        fn("open_path", "Open a file or folder with its default app.",
+           {"path": {"type": "string", "description": "absolute path"}}, ["path"]),
+        fn("set_style", "Switch the desktop between dark, light and high contrast style.",
+           {"style": {"type": "string", "enum": ["dark", "light", "highcontrast"]}}, ["style"]),
+        fn("set_volume", "Set the sound volume in percent.",
+           {"percent": {"type": "integer", "minimum": 0, "maximum": 100}}, ["percent"]),
+        fn("set_wallpaper", "Change the desktop wallpaper.",
+           {"name": {"type": "string", "enum": wallpapers()}}, ["name"]),
+        fn("take_screenshot", "Open the screenshot tool."),
+        fn("open_settings", "Open a page of System Settings.",
+           {"page": {"type": "string", "enum": ["appearance", "dock", "notifications", "keyboard",
+                                                "language", "network", "sound", "display", "about"]}},
+           ["page"]),
+        fn("system_info", "Get the time, Kiwi OS version, memory, disk space, battery and processor."),
+    ]
+
+
+READ_ONLY = {"find_files", "system_info"}
+
+
+def find_app(name):
+    name = name.lower().strip()
+    best, score = None, 0
+    for app in Gio.AppInfo.get_all():
+        if not app.should_show():
+            continue
+        names = [app.get_display_name() or "", app.get_name() or ""]
+        if isinstance(app, Gio.DesktopAppInfo):
+            names += [app.get_generic_name() or ""] + list(app.get_keywords() or [])
+        for i, n in enumerate(names):
+            n = n.lower()
+            s = 3 if n == name else 2 if n.startswith(name) else 1 if name in n else 0
+            s = s * 10 - i
+            if s > score:
+                best, score = app, s
+    return best
+
+
+def find_files(query, limit=12):
+    q = query.lower().strip()
+    if not q:
+        return []
+    hits, dirs = [], 0
+    for root, dnames, fnames in os.walk(HOME):
+        dnames[:] = [d for d in dnames if not d.startswith(".") and d not in ("node_modules", "__pycache__")]
+        dirs += 1
+        if dirs > 4000 or root.count(os.sep) - HOME.count(os.sep) > 7:
+            dnames[:] = []
+        for n in dnames + fnames:
+            if q in n.lower():
+                hits.append(os.path.join(root, n))
+                if len(hits) >= limit:
+                    return hits
+    return hits
+
+
+def system_info():
+    info = {"time": time.strftime("%A %d %B %Y, %H:%M")}
+    try:
+        info["kiwi_os_version"] = open("/etc/kiwi/version").read().strip()
+    except OSError:
+        try:
+            info["kiwi_os_version"] = [l.split("=", 1)[1].strip().strip('"') for l in open("/etc/os-release")
+                                       if l.startswith("PRETTY_NAME=")][0]
+        except (OSError, IndexError):
+            pass
+    try:
+        mem = {l.split(":")[0]: int(l.split()[1]) for l in open("/proc/meminfo")}
+        info["memory"] = f"{(mem['MemTotal'] - mem['MemAvailable']) / 1048576:.1f} GB used of " \
+                         f"{mem['MemTotal'] / 1048576:.1f} GB"
+    except (OSError, KeyError, ValueError):
+        pass
+    du = shutil.disk_usage(HOME)
+    info["disk"] = f"{du.free / 1e9:.0f} GB free of {du.total / 1e9:.0f} GB"
+    for bat in ("BAT0", "BAT1"):
+        try:
+            info["battery"] = open(f"/sys/class/power_supply/{bat}/capacity").read().strip() + " %"
+            break
+        except OSError:
+            pass
+    try:
+        info["processor"] = [l.split(":", 1)[1].strip() for l in open("/proc/cpuinfo")
+                             if l.startswith("model name")][0] + f" ({os.cpu_count()} threads)"
+    except (OSError, IndexError):
+        pass
+    return info
+
+
+def describe(name, args):
+    """What a tool call will do, for the confirmation card."""
+    if name == "open_app":
+        app = find_app(str(args.get("name", "")))
+        return tr("Open {name}", name=app.get_display_name() if app else args.get("name", "?"))
+    if name == "open_path":
+        return tr("Open “{path}”", path=str(args.get("path", "")).replace(HOME, "~"))
+    if name == "set_style":
+        return tr("Switch to the {style} style", style=tr(str(args.get("style", ""))))
+    if name == "set_volume":
+        return tr("Set the volume to {n} %", n=args.get("percent", "?"))
+    if name == "set_wallpaper":
+        return tr("Change the wallpaper to {name}", name=str(args.get("name", "")).capitalize())
+    if name == "take_screenshot":
+        return tr("Take a screenshot")
+    if name == "open_settings":
+        return tr("Open Settings ({page})", page=args.get("page", ""))
+    return name
+
+
+def run_tool(name, args):
+    """Run a tool; returns (text for the model, paths to show as buttons)."""
+    def spawn(*argv):
+        subprocess.Popen(list(argv), start_new_session=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        if name == "find_files":
+            hits = find_files(str(args.get("query", "")))
+            return (json.dumps({"results": [h.replace(HOME, "~") for h in hits]} if hits
+                               else {"results": [], "note": "nothing found in the home folder"}), hits)
+        if name == "system_info":
+            return json.dumps(system_info()), []
+        if name == "open_app":
+            app = find_app(str(args.get("name", "")))
+            if not app:
+                return json.dumps({"error": "no app with that name is installed"}), []
+            app.launch([], None)
+            return json.dumps({"opened": app.get_display_name()}), []
+        if name == "open_path":
+            path = os.path.expanduser(str(args.get("path", "")))
+            if not os.path.exists(path):
+                return json.dumps({"error": "this path does not exist"}), []
+            Gio.AppInfo.launch_default_for_uri(Gio.File.new_for_path(path).get_uri(), None)
+            return json.dumps({"opened": path}), []
+        if name == "set_style" and args.get("style") in ("dark", "light", "highcontrast"):
+            subprocess.run(["kiwi-appearance", "set", "style", args["style"]], timeout=20)
+            return json.dumps({"style": args["style"]}), []
+        if name == "set_volume":
+            n = max(0, min(100, int(args.get("percent", 50))))
+            subprocess.run(["kiwi-volume", "set", str(n)], timeout=10)
+            return json.dumps({"volume": n}), []
+        if name == "set_wallpaper" and args.get("name") in wallpapers():
+            subprocess.run(["kiwi-appearance", "set", "wallpaper", args["name"]], timeout=20)
+            return json.dumps({"wallpaper": args["name"]}), []
+        if name == "take_screenshot":
+            spawn("kiwi-screenshot")
+            return json.dumps({"opened": "screenshot tool"}), []
+        if name == "open_settings":
+            spawn("kiwi-settings", "--page", str(args.get("page", "appearance")))
+            return json.dumps({"opened": "settings"}), []
+    except (OSError, ValueError, GLib.Error, subprocess.SubprocessError) as e:
+        return json.dumps({"error": str(e)}), []
+    return json.dumps({"error": "unknown tool or bad arguments"}), []
+
+
+def system_prompt():
+    lang = "French" if FR else "English"
+    return (
+        "You are Kiwi AI, the assistant built into Kiwi OS, a simple and friendly Linux system. "
+        "You run entirely on the user's computer: nothing they write is sent anywhere. "
+        f"Answer in {lang} unless the user writes in another language. Be brief and warm; use short "
+        "paragraphs or lists, no tables. "
+        "You can use tools to open apps, find and open files, change the style, volume or wallpaper, take "
+        "a screenshot, open Settings, and read system information. Use a tool when the user asks for one "
+        "of these things; the user confirms actions on screen, so just call the tool. Never claim you did "
+        "something without calling the tool. "
+        "About Kiwi OS: the K at the top left opens the Kiwi menu (About, Settings, Kiwi Store, Restart, "
+        "Shut Down, Lock, Log Out). The Control Center (top right) has Wi-Fi, sound, Do Not Disturb, "
+        "dark/light style. The Dock is at the bottom; Launchpad (grid icon or the Windows key) lists all "
+        "apps. Apps and plugins are installed from the Kiwi Store. Right-clicking the desktop adds widgets "
+        "(clock, calendar, notes, system monitor). Deleted files go to the Trash until it is emptied. "
+        "Windows programs (.exe, .msi) run after installing Windows App Support from the Store. "
+        "Shortcuts: Windows+Space Launchpad, Windows+A Control Center, Windows+L lock, Print Screen "
+        "screenshot. The Kiwi Tour (Launchpad) shows the basics again."
+    )
+
+
+# ------------------------------------------------------------- the server
+class Server:
+    def __init__(self):
+        self.proc = None
+        self.port = None
+        # for developers: use a server you started yourself on 127.0.0.1:PORT
+        self.external = os.environ.get("KIWI_AI_PORT", "")
+        if self.external.isdigit():
+            self.port = int(self.external)
+
+    def running(self):
+        return bool(self.port and self.external.isdigit()) or (self.proc is not None and self.proc.poll() is None)
+
+    def start(self, model):
+        """Start llama-server and wait until the model is loaded (call from a thread)."""
+        if self.running():
+            return True
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            self.port = s.getsockname()[1]
+        threads = max(1, min(8, (os.cpu_count() or 2)))
+        log = open(os.path.join(RUNTIME, "kiwi-ai-server.log"), "w")
+        self.proc = subprocess.Popen(
+            [SERVER, "-m", model, "--host", "127.0.0.1", "--port", str(self.port), "-c", str(CONTEXT),
+             "-t", str(threads), "--parallel", "1", "--jinja"],
+            stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL)
+        for _ in range(600):                        # loading a big model from disk can take a while
+            if not self.running():
+                return False
+            try:
+                with urllib.request.urlopen(f"http://127.0.0.1:{self.port}/health", timeout=2) as r:
+                    if r.status == 200:
+                        return True
+            except (OSError, urllib.error.URLError):
+                pass
+            time.sleep(0.5)
+        return False
+
+    def stop(self):
+        if self.running():
+            self.proc.terminate()
+            try:
+                self.proc.wait(5)
+            except subprocess.TimeoutExpired:
+                self.proc.kill()
+        self.proc = None
+
+    def chat(self, messages, on_text, cancelled):
+        """Stream one reply. Returns (text, tool_calls)."""
+        body = {"messages": messages, "tools": tool_specs(), "stream": True, "temperature": 0.6,
+                "top_p": 0.9, "max_tokens": 1024, "chat_template_kwargs": {"enable_thinking": False}}
+        req = urllib.request.Request(f"http://127.0.0.1:{self.port}/v1/chat/completions",
+                                     data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
+        text, calls = "", {}
+        with urllib.request.urlopen(req, timeout=600) as r:
+            for raw in r:
+                if cancelled():
+                    break
+                line = raw.decode("utf-8", "replace").strip()
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    break
+                try:
+                    delta = json.loads(data)["choices"][0].get("delta", {})
+                except (ValueError, KeyError, IndexError):
+                    continue
+                if delta.get("content"):
+                    text += delta["content"]
+                    on_text(text)
+                for tc in delta.get("tool_calls") or []:
+                    c = calls.setdefault(tc.get("index", 0), {"id": "", "name": "", "arguments": ""})
+                    c["id"] = tc.get("id") or c["id"]
+                    fn = tc.get("function") or {}
+                    c["name"] += fn.get("name") or ""
+                    c["arguments"] += fn.get("arguments") or ""
+        return text, [calls[k] for k in sorted(calls)]
+
+
+# --------------------------------------------------------------------- UI
+def css(dark, accent):
+    fill = TOKENS.get("accents", {}).get(accent, {}).get("fill", "#3B82F6")
+    if dark:
+        panel, fg, dim, line, bubble, field = ("rgba(28,31,38,0.985)", "#F2F4F7", "rgba(242,244,247,0.6)",
+                                               "rgba(255,255,255,0.10)", "rgba(255,255,255,0.08)",
+                                               "rgba(255,255,255,0.07)")
+    else:
+        panel, fg, dim, line, bubble, field = ("rgba(250,251,252,0.985)", "#15181C", "rgba(21,24,28,0.58)",
+                                               "rgba(0,0,0,0.08)", "rgba(0,0,0,0.05)", "rgba(0,0,0,0.04)")
+    return f"""
+    window {{ background: transparent; }}
+    .ai-panel {{ background: {panel}; border-radius: 16px; border: 1px solid {line};
+                 box-shadow: 0 10px 34px rgba(0,0,0,0.35); }}
+    .ai-title {{ color: {fg}; font-weight: 700; font-size: 15px; }}
+    .ai-sub {{ color: {dim}; font-size: 11px; }}
+    .ai-msg {{ color: {fg}; font-size: 13.5px; }}
+    .ai-bubble {{ background: {bubble}; border-radius: 14px; padding: 9px 12px; }}
+    .ai-user {{ background: {fill}; border-radius: 14px; padding: 9px 12px; }}
+    .ai-user label {{ color: #FFFFFF; }}
+    .ai-card {{ border: 1px solid {fill}; border-radius: 12px; padding: 10px 12px; background: {bubble}; }}
+    .ai-dim {{ color: {dim}; font-size: 12px; }}
+    .ai-entry {{ background: {field}; color: {fg}; border-radius: 10px; border: 1px solid {line};
+                 padding: 7px 10px; min-height: 0; box-shadow: none; }}
+    .ai-panel button {{ border-radius: 8px; padding: 4px 12px; min-height: 0; border: none; box-shadow: none;
+                        background: {bubble}; color: {fg}; }}
+    .ai-panel button.ai-main {{ background: {fill}; color: #FFFFFF; font-weight: 600; }}
+    .ai-panel button.ai-icon {{ padding: 4px 8px; background: transparent; }}
+    .ai-panel button.ai-link {{ background: transparent; color: {fill}; padding: 2px 4px; }}
+    scrolledwindow, viewport {{ background: transparent; }}
+    """.encode()
+
+
+def markup(text):
+    """Very small Markdown: **bold**, `code`, bullets."""
+    t = GLib.markup_escape_text(text)
+    t = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", t)
+    t = re.sub(r"`([^`\n]+)`", r"<tt>\1</tt>", t)
+    t = re.sub(r"(?m)^\s*[-*] ", "• ", t)
+    t = re.sub(r"(?m)^#+\s*(.+)$", r"<b>\1</b>", t)
+    return t
+
+
+class Panel(Gtk.Window):
+    def __init__(self):
+        super().__init__()
+        self.server = Server()
+        self.messages = []
+        self.busy = False
+        self.cancel = False
+        self.hidden_since = None
+        self.provider = Gtk.CssProvider()
+        self.restyle()
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), self.provider,
+                                                 Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        visual = self.get_screen().get_rgba_visual()
+        if visual:
+            self.set_visual(visual)
+        self.set_app_paintable(True)
+        GtkLayerShell.init_for_window(self)
+        GtkLayerShell.set_namespace(self, "kiwi-ai")
+        GtkLayerShell.set_layer(self, GtkLayerShell.Layer.TOP)
+        GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.TOP, True)
+        GtkLayerShell.set_anchor(self, GtkLayerShell.Edge.RIGHT, True)
+        GtkLayerShell.set_margin(self, GtkLayerShell.Edge.TOP, 6)
+        GtkLayerShell.set_margin(self, GtkLayerShell.Edge.RIGHT, 8)
+        GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.ON_DEMAND)
+        self.set_size_request(400, 580)
+        self.connect("key-press-event", self.on_key)
+
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, margin=10)   # room for the shadow
+        panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        panel.get_style_context().add_class("ai-panel")
+        outer.pack_start(panel, True, True, 0)
+        self.add(outer)
+
+        head = Gtk.Box(spacing=8, margin_start=14, margin_end=8, margin_top=10)
+        titles = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        title = Gtk.Label(label="✦ " + tr("Kiwi AI"), xalign=0)
+        title.get_style_context().add_class("ai-title")
+        self.sub = Gtk.Label(xalign=0)
+        self.sub.get_style_context().add_class("ai-sub")
+        titles.add(title)
+        titles.add(self.sub)
+        head.pack_start(titles, True, True, 0)
+        menu_btn = Gtk.MenuButton()
+        menu_btn.get_style_context().add_class("ai-icon")
+        menu_btn.add(Gtk.Image.new_from_icon_name("open-menu-symbolic", Gtk.IconSize.MENU))
+        menu = Gtk.Menu()
+        for label, cb in ((tr("New Chat"), self.new_chat), (tr("Change Model…"), self.change_model)):
+            item = Gtk.MenuItem(label=label)
+            item.connect("activate", lambda _i, cb=cb: cb())
+            menu.append(item)
+        menu.show_all()
+        menu_btn.set_popup(menu)
+        close = Gtk.Button()
+        close.get_style_context().add_class("ai-icon")
+        close.add(Gtk.Image.new_from_icon_name("window-close-symbolic", Gtk.IconSize.MENU))
+        close.connect("clicked", lambda *_a: self.hide_panel())
+        head.pack_end(close, False, False, 0)
+        head.pack_end(menu_btn, False, False, 0)
+        panel.pack_start(head, False, False, 0)
+
+        self.scroll = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        self.list = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_start=12, margin_end=12,
+                            margin_top=4, margin_bottom=4)
+        self.list.set_valign(Gtk.Align.END)
+        self.scroll.add(self.list)
+        panel.pack_start(self.scroll, True, True, 0)
+        self.list.connect("size-allocate", lambda *_a: self.scroll_down())
+
+        bottom = Gtk.Box(spacing=6, margin_start=12, margin_end=12, margin_bottom=12)
+        self.entry = Gtk.Entry(placeholder_text=tr("Ask me anything…"))
+        self.entry.get_style_context().add_class("ai-entry")
+        self.entry.connect("activate", lambda *_a: self.send())
+        self.send_btn = Gtk.Button()
+        self.send_btn.get_style_context().add_class("ai-main")
+        self.send_btn.add(Gtk.Image.new_from_icon_name("go-up-symbolic", Gtk.IconSize.MENU))
+        self.send_btn.connect("clicked", lambda *_a: self.stop() if self.busy else self.send())
+        bottom.pack_start(self.entry, True, True, 0)
+        bottom.pack_start(self.send_btn, False, False, 0)
+        panel.pack_start(bottom, False, False, 0)
+
+        self.new_chat()
+        GLib.timeout_add_seconds(30, self.idle_check)
+
+    def restyle(self):
+        """Follow the desktop's style and accent colour."""
+        self.provider.load_from_data(css(appearance("KIWI_STYLE", "dark") != "light",
+                                         appearance("KIWI_ACCENT", "blue")))
+
+    # ------------------------------------------------------------ messages
+    def scroll_down(self):
+        adj = self.scroll.get_vadjustment()
+        adj.set_value(adj.get_upper())
+
+    def bubble(self, text, user=False):
+        lab = Gtk.Label(xalign=0, wrap=True, selectable=not user, max_width_chars=38)
+        lab.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+        lab.get_style_context().add_class("ai-msg")
+        lab.set_markup(markup(text))
+        box = Gtk.Box()
+        box.add(lab)
+        box.get_style_context().add_class("ai-user" if user else "ai-bubble")
+        box.set_halign(Gtk.Align.END if user else Gtk.Align.START)
+        self.list.add(box)
+        box.show_all()
+        return lab
+
+    def note(self, text):
+        lab = Gtk.Label(label=text, xalign=0, wrap=True)
+        lab.get_style_context().add_class("ai-dim")
+        self.list.add(lab)
+        lab.show()
+        return lab
+
+    def new_chat(self):
+        if self.busy:
+            return
+        for child in self.list.get_children():
+            self.list.remove(child)
+        self.messages = [{"role": "system", "content": system_prompt()}]
+        choice, model = installed()
+        self.sub.set_text(tr("Small model") if choice == "small" else tr("Large model") if choice else "")
+        if not model:
+            self.bubble(tr("Kiwi AI is not installed. Install it from the Kiwi Store (Plugins)."))
+            self.entry.set_sensitive(False)
+            return
+        self.bubble(tr("Hi! I’m Kiwi AI. I run on this computer, so what you write stays here. Ask me a "
+                       "question, or ask me to open an app, find a file or change a setting."))
+
+    def change_model(self):
+        subprocess.Popen(["kiwi-store", "--plugins"], start_new_session=True)
+        self.hide_panel()
+
+    def set_busy(self, busy):
+        self.busy = busy
+        self.send_btn.get_child().set_from_icon_name(
+            "media-playback-stop-symbolic" if busy else "go-up-symbolic", Gtk.IconSize.MENU)
+        self.send_btn.set_tooltip_text(tr("Stop") if busy else None)
+        if not busy:
+            self.entry.grab_focus()
+
+    def stop(self):
+        self.cancel = True
+
+    def send(self):
+        text = self.entry.get_text().strip()
+        if not text or self.busy:
+            return
+        self.entry.set_text("")
+        self.bubble(text, user=True)
+        self.messages.append({"role": "user", "content": text})
+        self.cancel = False
+        self.rounds = 0
+        self.set_busy(True)
+        self.generate()
+
+    def generate(self):
+        self.rounds += 1
+        choice, model = installed()
+        status = self.note(tr("Thinking…") if self.server.running() else tr("Starting Kiwi AI…"))
+        holder = {"label": None}
+
+        def on_text(t):
+            def ui():
+                if status.get_parent():
+                    self.list.remove(status)
+                if holder["label"] is None:
+                    holder["label"] = self.bubble(t)
+                else:
+                    holder["label"].set_markup(markup(t))
+                return False
+            GLib.idle_add(ui)
+
+        def work():
+            try:
+                if not self.server.start(model):
+                    GLib.idle_add(self.finish_error, status)
+                    return
+                GLib.idle_add(status.set_text, tr("Thinking…"))
+                text, calls = self.server.chat(self.messages, on_text, lambda: self.cancel)
+            except (OSError, urllib.error.URLError, ValueError) as e:
+                GLib.idle_add(self.finish_error, status, str(e))
+                return
+            GLib.idle_add(self.after_reply, status, text, calls)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def finish_error(self, status, detail=None):
+        if status.get_parent():
+            self.list.remove(status)
+        self.note(tr("Kiwi AI could not start.") + (f" ({detail})" if detail else ""))
+        self.set_busy(False)
+        return False
+
+    def after_reply(self, status, text, calls):
+        if status.get_parent():
+            self.list.remove(status)
+        msg = {"role": "assistant", "content": text}
+        if calls and not self.cancel and self.rounds <= MAX_ROUNDS:
+            msg["tool_calls"] = [{"id": c["id"] or f"call{i}", "type": "function",
+                                  "function": {"name": c["name"], "arguments": c["arguments"] or "{}"}}
+                                 for i, c in enumerate(calls)]
+        self.messages.append(msg)
+        if "tool_calls" not in msg:
+            self.set_busy(False)
+            return False
+        self.pending = list(msg["tool_calls"])
+        self.next_tool()
+        return False
+
+    def next_tool(self):
+        if not self.pending:
+            if self.cancel:
+                self.set_busy(False)
+            else:
+                self.generate()          # let the model answer with the tools' results
+            return
+        call = self.pending.pop(0)
+        name = call["function"]["name"]
+        try:
+            args = json.loads(call["function"]["arguments"] or "{}")
+            if not isinstance(args, dict):
+                args = {}
+        except ValueError:
+            args = {}
+        if name in READ_ONLY:
+            if name == "find_files":
+                self.note(tr("Searching for “{q}”…", q=args.get("query", "")))
+            self.tool_done(call, *run_tool(name, args))
+            return
+        # an action: ask first
+        card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        card.get_style_context().add_class("ai-card")
+        head = Gtk.Label(label=tr("Kiwi AI wants to:"), xalign=0)
+        head.get_style_context().add_class("ai-dim")
+        what = Gtk.Label(xalign=0, wrap=True)
+        what.set_markup("<b>" + GLib.markup_escape_text(describe(name, args)) + "</b>")
+        what.get_style_context().add_class("ai-msg")
+        row = Gtk.Box(spacing=6)
+        allow = Gtk.Button(label=tr("Allow"))
+        allow.get_style_context().add_class("ai-main")
+        deny = Gtk.Button(label=tr("Don’t Allow"))
+        row.pack_end(allow, False, False, 0)
+        row.pack_end(deny, False, False, 0)
+        for w in (head, what, row):
+            card.add(w)
+        self.list.add(card)
+        card.show_all()
+        allow.grab_focus()
+
+        def answer(ok):
+            for child in row.get_children():
+                row.remove(child)
+            done = Gtk.Label(label=tr("Done.") if ok else tr("Not allowed."), xalign=1)
+            done.get_style_context().add_class("ai-dim")
+            row.pack_end(done, False, False, 0)
+            done.show()
+            if ok:
+                self.tool_done(call, *run_tool(name, args))
+                if name == "set_style":
+                    self.restyle()
+            else:
+                self.tool_done(call, json.dumps({"error": "the user did not allow this"}), [])
+        allow.connect("clicked", lambda *_a: answer(True))
+        deny.connect("clicked", lambda *_a: answer(False))
+
+    def tool_done(self, call, result, paths):
+        self.messages.append({"role": "tool", "tool_call_id": call["id"], "content": result})
+        if paths:
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+            for p in paths[:8]:
+                b = Gtk.Button(label=p.replace(HOME, "~"))
+                b.get_style_context().add_class("ai-link")
+                b.get_child().set_ellipsize(Pango.EllipsizeMode.MIDDLE)
+                b.get_child().set_xalign(0)
+                b.connect("clicked", lambda _b, p=p: Gio.AppInfo.launch_default_for_uri(
+                    Gio.File.new_for_path(p).get_uri(), None))
+                box.add(b)
+            self.list.add(box)
+            box.show_all()
+        self.next_tool()
+
+    # ---------------------------------------------------------- show / hide
+    def on_key(self, _w, event):
+        if event.keyval == Gdk.KEY_Escape:
+            self.hide_panel()
+            return True
+        return False
+
+    def show_panel(self):
+        self.hidden_since = None
+        self.restyle()
+        self.show_all()
+        self.present()
+        self.entry.grab_focus()
+
+    def hide_panel(self):
+        self.hide()
+        self.hidden_since = time.monotonic()
+
+    def toggle(self):
+        self.hide_panel() if self.get_visible() else self.show_panel()
+        return False
+
+    def idle_check(self):
+        if self.hidden_since and not self.busy and time.monotonic() - self.hidden_since > IDLE_QUIT:
+            self.quit()
+        return True
+
+    def quit(self):
+        self.server.stop()
+        try:
+            os.remove(PIDFILE)
+        except OSError:
+            pass
+        Gtk.main_quit()
+
+
+def other_instance():
+    try:
+        with open(PIDFILE) as f:
+            pid = int(f.read().strip())
+        os.kill(pid, 0)
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            if b"kiwi-ai" not in f.read():
+                return None
+        return pid
+    except (OSError, ValueError):
+        return None
+
+
+def main():
+    pid = other_instance()
+    if "--quit" in sys.argv:
+        if pid:
+            os.kill(pid, signal.SIGTERM)
+        return 0
+    if pid:
+        os.kill(pid, signal.SIGUSR1)            # the running panel shows or hides itself
+        return 0
+    with open(PIDFILE, "w") as f:
+        f.write(str(os.getpid()))
+    panel = Panel()
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, panel.toggle)
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: panel.quit() or False)
+    panel.show_panel()
+    Gtk.main()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

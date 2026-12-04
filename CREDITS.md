@@ -57,6 +57,17 @@ Cropped to 16:9 and resized to 3840x2160 and 1920x1080
 
 NASA, ESA and ESO do not endorse Kiwi OS.
 
+### Plugins (Kiwi OS 2.4)
+
+Downloaded by the Kiwi Store only when you install the plugin; not part of
+the Kiwi OS image.
+
+| Software | Licence | Source |
+|---|---|---|
+| [llama.cpp](https://github.com/ggml-org/llama.cpp) (llama-server, release b12986) | MIT | [GitHub releases](https://github.com/ggml-org/llama.cpp/releases/tag/b12986) |
+| Qwen3.5 2B and 4B (Qwen team, Alibaba Cloud), GGUF Q4_K_M by bartowski | Apache-2.0 | [Qwen3.5-2B GGUF](https://huggingface.co/bartowski/Qwen_Qwen3.5-2B-GGUF), [Qwen3.5-4B GGUF](https://huggingface.co/bartowski/Qwen_Qwen3.5-4B-GGUF) |
+| [wf-recorder](https://github.com/ammen99/wf-recorder) (Debian package) | MIT | Debian 13 |
+
 ### Wine
 
 Windows App Support installs [Wine](https://www.winehq.org) (LGPL-2.1+) from

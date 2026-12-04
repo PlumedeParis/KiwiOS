@@ -2,7 +2,9 @@
 dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_DATA_DIRS LANG LANGUAGE >/dev/null 2>&1
 swaybg -m fill -c '#15181C' -i "$(kiwi-appearance --wallpaper-file)" >/dev/null 2>&1 &
 kiwi-desktop >/dev/null 2>&1 &
+kiwi-plugins bar >/dev/null 2>&1
 waybar >/dev/null 2>&1 &
+kiwi-plugins start >/dev/null 2>&1 &
 kiwi-dock >/dev/null 2>&1 &
 mako >/dev/null 2>&1 &
 kiwi-autoresize >/dev/null 2>&1 &

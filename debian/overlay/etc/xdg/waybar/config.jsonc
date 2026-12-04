@@ -10,11 +10,15 @@
   ],
   "modules-center": [],
   "modules-right": [
+    "group/kiwi-plugins",
     "custom/kbd",
     "network",
     "custom/volume",
     "custom/control",
     "clock"
+  ],
+  "include": [
+    "$XDG_RUNTIME_DIR/kiwi-plugins-bar.json"
   ],
   "image#kiwi": {
     "exec": "kiwi-pin logo",

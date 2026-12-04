@@ -4,6 +4,34 @@ All notable changes to Kiwi OS are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.4.0] - 2026-12-04
+
+Plugins: small add-ons with a button in the top bar. Two official ones to
+start with, a private AI assistant and a screen recorder. Nothing is
+installed until you choose it.
+
+### Added
+- Plugins: a new Plugins tab in the Kiwi Store. Each plugin adds a button
+  to the top bar (left of the keyboard layout). Removing a plugin gives all
+  its space back.
+- Kiwi AI plugin: a private assistant that runs on your computer, even
+  offline. Pick its size when installing: Small (Qwen3.5 2B, about 1.4 GB,
+  for 4 GB of memory) or Large (Qwen3.5 4B, about 3.1 GB, for 8 GB).
+  "Change Model…" switches later and deletes the other one. It answers
+  questions about Kiwi OS and anything else, finds files and reads system
+  information (memory, disk, battery). It can also open apps and files,
+  change the style, volume or wallpaper, take a screenshot and open
+  Settings, but only after you click Allow. The model is loaded when you
+  open the panel and unloaded 10 minutes after you close it.
+- Screen Recorder plugin (about 30 MB): record the full screen or an area,
+  with or without sound. The button turns red with a timer while
+  recording; click it to stop. Videos go to your Videos folder.
+- Your own plugins: double-click a `.kiwiplugin` file, or use
+  Plugins > Install from File… in the Store. Kiwi OS warns first that a
+  plugin can run programs as you. How to make one:
+  [docs/PLUGINS.md](docs/PLUGINS.md).
+- 24 new icons in the Kiwi Icons font for plugin buttons.
+
 ## [2.3.0] - 2026-12-04
 
 A real desktop with widgets, four new 4K wallpapers, a guided tour and

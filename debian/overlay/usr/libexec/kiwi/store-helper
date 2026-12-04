@@ -5,15 +5,23 @@
     store-helper install APP_ID     install an app from the catalog
     store-helper remove APP_ID      remove it
     store-helper update             install all updates (Kiwi OS and apps)
+    store-helper install-plugin ID [CHOICE]   install a plugin (or switch its CHOICE, e.g. AI model size)
+    store-helper remove-plugin ID   remove it and what it downloaded
 
-Only apps listed in /usr/share/kiwi/store/catalog.json can be installed or
-removed. Progress is reported on stdout, one message per line:
+Only apps and plugins listed in /usr/share/kiwi/store/catalog.json can be
+installed or removed. A plugin's downloads are checked against the SHA-256 in
+the catalogue and go to /var/lib/kiwi/plugins/ID/. Progress is reported on stdout, one message per line:
     PROGRESS <0-100>
     STATUS <download|install|remove|update|refresh>
     ERROR <message>
 """
 import fcntl
+import fnmatch
+import hashlib
 import json
+import shutil
+import tarfile
+import urllib.request
 import os
 import re
 import subprocess
@@ -21,6 +29,7 @@ import sys
 import time
 
 CATALOG = "/usr/share/kiwi/store/catalog.json"
+PLUGIN_STATE = "/var/lib/kiwi/plugins"
 LOCK = "/run/kiwi-store.lock"
 APT_LISTS = "/var/lib/apt/lists"
 ENV = dict(os.environ, DEBIAN_FRONTEND="noninteractive", LANG="C.UTF-8", LC_ALL="C.UTF-8",
@@ -46,6 +55,16 @@ def find_app(app_id):
             if app["id"] == app_id:
                 return app
     fail("this app is not in the catalog")
+
+
+def find_plugin(plugin_id):
+    if not re.match(r"^[a-z0-9-]{1,40}$", plugin_id):
+        fail("invalid plugin id")
+    with open(CATALOG) as f:
+        for plugin in json.load(f).get("plugins", []):
+            if plugin["id"] == plugin_id:
+                return plugin
+    fail("this plugin is not in the catalog")
 
 
 # ----------------------------------------------------------------------- apt
@@ -133,6 +152,171 @@ def flatpak_run(args, start, end):
         fail(" ".join(tail[-2:]) or "flatpak failed")
 
 
+# ----------------------------------------------------------------------- plugin downloads
+def safe_join(base, rel):
+    path = os.path.normpath(os.path.join(base, rel))
+    if not path.startswith(base + os.sep):
+        fail("bad path in catalog: " + rel)
+    return path
+
+
+def fetch(item, path, start, end):
+    """Download item["url"] to path, checking its SHA-256; progress from start to end."""
+    marker = path + ".sha256"
+    try:
+        with open(marker) as f:
+            if f.read().strip() == item["sha256"] and os.path.exists(path):
+                return                                  # already there and checked
+    except OSError:
+        pass
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    part = path + ".part"
+    digest = hashlib.sha256()
+    say("STATUS", "download")
+    try:
+        with urllib.request.urlopen(item["url"], timeout=60) as r, open(part, "wb") as out:
+            total = int(r.headers.get("Content-Length") or item.get("bytes") or 0)
+            done, last = 0, -1
+            while True:
+                chunk = r.read(1 << 20)
+                if not chunk:
+                    break
+                out.write(chunk)
+                digest.update(chunk)
+                done += len(chunk)
+                if total:
+                    value = int(start + (end - start) * min(done / total, 1))
+                    if value != last:
+                        last = value
+                        say("PROGRESS", value)
+    except OSError as e:
+        try:
+            os.remove(part)
+        except OSError:
+            pass
+        fail("network: " + str(e))
+    if digest.hexdigest() != item["sha256"]:
+        os.remove(part)
+        fail("the download is damaged (checksum mismatch), try again")
+    os.replace(part, path)
+    with open(marker, "w") as f:
+        f.write(item["sha256"] + "\n")
+
+
+def unpack(archive, folder, item):
+    """Unpack a .tar.gz, dropping its top folder and keeping only the files in item["keep"]."""
+    tmp = folder + ".new"
+    shutil.rmtree(tmp, ignore_errors=True)
+    os.makedirs(tmp)
+    keep = item.get("keep") or ["*"]
+    with tarfile.open(archive) as t:
+        members = []
+        for m in t.getmembers():
+            parts = m.name.split("/", 1)
+            if len(parts) < 2 or not parts[1] or "/" in parts[1]:
+                continue                    # only the files directly inside the top folder
+            if not any(fnmatch.fnmatch(parts[1], k) for k in keep):
+                continue
+            m.name = parts[1]
+            members.append(m)
+        t.extractall(tmp, members=members, filter="data")
+    shutil.rmtree(folder, ignore_errors=True)
+    os.replace(tmp, folder)
+
+
+def plugin_downloads(plugin, choice):
+    items = list(plugin.get("downloads", []))
+    if choice:
+        items += plugin["choices"][choice].get("downloads", [])
+    return items
+
+
+def install_plugin(plugin, choice):
+    choices = plugin.get("choices") or {}
+    if choices:
+        choice = choice or next(iter(choices))
+        if choice not in choices:
+            fail("unknown choice")
+    else:
+        choice = None
+    state = os.path.join(PLUGIN_STATE, plugin["id"])
+    info_path = os.path.join(state, "installed.json")
+    try:
+        with open(info_path) as f:
+            info = json.load(f)
+    except (OSError, ValueError):
+        info = {}
+    say("PROGRESS", 0)
+    added = list(info.get("added_packages", []))
+    packages = plugin.get("packages", [])
+    if packages:
+        r = subprocess.run(["dpkg-query", "-W", "-f=${Package} ${db:Status-Status}\n", *packages],
+                           capture_output=True, text=True)
+        present = {l.split()[0] for l in r.stdout.splitlines() if l.endswith(" installed")}
+        missing = [p for p in packages if p not in present]
+        if missing:
+            apt_update(start=0, end=5)
+            apt_run(["install", "--no-install-recommends", *missing], 5, 20)
+            added += missing
+    items = plugin_downloads(plugin, choice)
+    total = sum(i.get("bytes", 1) for i in items) or 1
+    pos = 20.0
+    os.makedirs(state, exist_ok=True)
+    for item in items:
+        share = 79 * item.get("bytes", 1) / total
+        target = safe_join(state, item["to"])
+        if item.get("unpack"):
+            archive = safe_join(state, ".downloads/" + os.path.basename(item["to"]) + ".tar.gz")
+            try:
+                with open(archive + ".sha256") as f:
+                    done = f.read().strip() == item["sha256"] and os.path.isdir(target)
+            except OSError:
+                done = False
+            if not done:
+                fetch(item, archive, pos, pos + share)
+                say("STATUS", "install")
+                unpack(archive, target, item)
+                os.remove(archive)          # keep the marker only: the unpacked folder is what counts
+        else:
+            fetch(item, target, pos, pos + share)
+        pos += share
+    # a different choice before (e.g. the other AI model): remove its files
+    wanted = {safe_join(state, i["to"]) for i in items}
+    for other, spec in choices.items():
+        if other == choice:
+            continue
+        for item in spec.get("downloads", []):
+            path = safe_join(state, item["to"])
+            if path not in wanted:
+                for p in (path, path + ".sha256"):
+                    try:
+                        os.remove(p)
+                    except OSError:
+                        pass
+    with open(info_path + ".tmp", "w") as f:
+        json.dump({"choice": choice, "added_packages": sorted(set(added)), "time": int(time.time())}, f)
+    os.replace(info_path + ".tmp", info_path)
+    os.chmod(state, 0o755)
+    say("PROGRESS", 100)
+
+
+def remove_plugin(plugin):
+    say("STATUS", "remove")
+    say("PROGRESS", 0)
+    state = os.path.join(PLUGIN_STATE, plugin["id"])
+    try:
+        with open(os.path.join(state, "installed.json")) as f:
+            added = json.load(f).get("added_packages", [])
+    except (OSError, ValueError):
+        added = []
+    shutil.rmtree(state, ignore_errors=True)
+    if added:
+        # only what the plugin brought in, and only if nothing else needs it
+        subprocess.run(["apt-mark", "auto", *added], env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        apt_run(["autoremove", "--purge"], 20, 100)
+    say("PROGRESS", 100)
+
+
 # ----------------------------------------------------------------------- commands
 def install(app):
     if app["source"] == "debian":
@@ -191,10 +375,17 @@ def main():
         if sys.argv[1] == "install" and app.get("retired"):
             fail("this app is no longer offered")
         install(app) if sys.argv[1] == "install" else remove(app)
+    elif len(sys.argv) in (3, 4) and sys.argv[1] == "install-plugin":
+        choice = sys.argv[3] if len(sys.argv) == 4 else None
+        if choice is not None and not re.match(r"^[a-z0-9-]{1,20}$", choice):
+            fail("invalid choice")
+        install_plugin(find_plugin(sys.argv[2]), choice)
+    elif len(sys.argv) == 3 and sys.argv[1] == "remove-plugin":
+        remove_plugin(find_plugin(sys.argv[2]))
     elif len(sys.argv) == 2 and sys.argv[1] == "update":
         update()
     else:
-        fail("usage: store-helper install|remove APP_ID, store-helper update", 2)
+        fail("usage: store-helper install|remove APP_ID, install-plugin|remove-plugin ID [CHOICE], update", 2)
 
 
 if __name__ == "__main__":

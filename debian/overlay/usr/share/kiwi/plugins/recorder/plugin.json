@@ -1,0 +1,17 @@
+{
+ "id": "recorder",
+ "name": "Screen Recorder",
+ "name_fr": "Enregistreur d’écran",
+ "description": "Record your whole screen or a part of it, with or without sound. Videos are saved in your Videos folder.",
+ "description_fr": "Enregistrez tout l’écran ou une partie, avec ou sans le son. Les vidéos sont enregistrées dans votre dossier Vidéos.",
+ "version": "1.0",
+ "author": "Kiwi OS",
+ "stop": "./kiwi-recorder stop",
+ "bar": {
+  "icon": "video",
+  "tooltip": "Record the screen",
+  "tooltip_fr": "Enregistrer l’écran",
+  "status": "./kiwi-recorder status",
+  "click": "./kiwi-recorder click"
+ }
+}

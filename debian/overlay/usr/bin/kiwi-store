@@ -5,6 +5,10 @@
 Apps come from Debian (installed with apt) and from Flathub (installed with
 Flatpak). The work is done by /usr/libexec/kiwi/store-helper, which only
 accepts apps from /usr/share/kiwi/store/catalog.json.
+
+The Plugins tab installs Kiwi OS plugins (buttons in the top bar, see
+docs/PLUGINS.md): official ones from the catalog, and your own .kiwiplugin
+files through kiwi-plugins. "kiwi-store --plugins" opens that tab.
 """
 import grp
 import json
@@ -22,6 +26,10 @@ from kiwi_common import (Gdk, GdkPixbuf, Gio, GLib, Gtk, _, confirm, dim, headin
 STORE = "/usr/share/kiwi/store"
 HELPER = ["sudo", "-n", "/usr/libexec/kiwi/store-helper"]
 LAST_UPDATE = os.path.join(GLib.get_user_cache_dir(), "kiwi", "last-update")
+PLUGIN_STATE = "/var/lib/kiwi/plugins"
+OPEN_PLUGINS = "--plugins" in sys.argv
+if OPEN_PLUGINS:
+    sys.argv.remove("--plugins")
 
 T = {
     "Kiwi Store": "Kiwi Store", "All": "Tout", "Apps": "Applications", "Installed": "Installées", "Updates": "Mises à jour",
@@ -74,6 +82,30 @@ T = {
     "The disk is full. Free some space (remove apps or empty the Trash) and try again.":
         "Le disque est plein. Libérez de l’espace (supprimez des applications ou videz la Corbeille) "
         "et réessayez.",
+    "Plugins": "Modules", "Cancel": "Annuler",
+    "Plugins add a button to the top bar. Nothing is installed until you choose it, and removing a "
+    "plugin gives all its space back.":
+        "Les modules ajoutent un bouton dans la barre du haut. Rien n’est installé tant que vous ne le "
+        "choisissez pas, et supprimer un module libère tout son espace.",
+    "From Kiwi OS": "Par Kiwi OS", "Your Plugins": "Vos modules",
+    "Plugins you installed from a file. Only install plugins from people you trust.":
+        "Les modules que vous avez installés depuis un fichier. N’installez que des modules de personnes "
+        "de confiance.",
+    "No plugins of your own yet.": "Aucun module personnel pour l’instant.",
+    "Install from File…": "Installer depuis un fichier…",
+    "Kiwi OS plugins": "Modules Kiwi OS",
+    "Change Model…": "Changer de modèle…",
+    "Choose a size for {name}": "Choisissez une taille pour {name}",
+    "You can change it later. The other size is removed to save space.":
+        "Vous pourrez la changer plus tard. L’autre taille est supprimée pour gagner de la place.",
+    "{size} download · needs {ram} GB of memory": "{size} à télécharger · demande {ram} Go de mémoire",
+    "This computer has {ram} GB of memory: this size may be slow or not start.":
+        "Cet ordinateur a {ram} Go de mémoire : cette taille risque d’être lente ou de ne pas démarrer.",
+    "Remove {name}?": "Supprimer {name} ?",
+    "The plugin and everything it downloaded are removed.":
+        "Le module et tout ce qu’il a téléchargé sont supprimés.",
+    "Current: {choice}": "Actuel : {choice}",
+    "by {author}": "par {author}",
 }
 
 
@@ -141,6 +173,9 @@ CSS = """
 .store-card:hover { border-color: alpha(@theme_fg_color, 0.22); }
 .store-name { font-weight: 600; font-size: 14px; }
 .store-meta { font-size: 12px; }
+.store-plugin-icon { background-color: alpha(@theme_selected_bg_color, 0.14); color: @theme_selected_bg_color;
+                     border-radius: 14px; }
+.store-warning { color: @warning_color; }
 .store-banner { background-color: alpha(@warning_color, 0.15); border-radius: 8px; padding: 10px 14px; }
 .store-hero { padding: 28px; }
 .store-chip { border-radius: 999px; padding: 4px 14px; }
@@ -226,6 +261,188 @@ class AppCard(Gtk.FlowBoxChild):
             self.status.set_text("")
 
 
+def kiwi_glyph(name):
+    """A Kiwi Icons glyph (the top bar's icon font) by name."""
+    try:
+        with open("/usr/share/kiwi/theme/icons.sh", encoding="utf-8") as f:
+            for line in f:
+                if line.startswith("KIWI_ICON_" + name.upper().replace("-", "_") + "="):
+                    return line.split("=", 1)[1].strip().strip("'")
+    except OSError:
+        pass
+    return ""
+
+
+def memory_gb():
+    try:
+        with open("/proc/meminfo") as f:
+            return round(int(f.readline().split()[1]) / 1048576)
+    except (OSError, ValueError, IndexError):
+        return 0
+
+
+def plugin_choice(pid):
+    try:
+        with open(os.path.join(PLUGIN_STATE, pid, "installed.json")) as f:
+            return json.load(f).get("choice") or ""
+    except (OSError, ValueError):
+        return None          # not installed
+
+
+def run_plugins(*args):
+    """kiwi-plugins (as you): rewrite the top bar's buttons, stop a plugin..."""
+    try:
+        subprocess.run(["kiwi-plugins", *args], timeout=20, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+class PluginCard(Gtk.Box):
+    """An official plugin; works with Store.queue like an AppCard."""
+
+    def __init__(self, store, plugin):
+        super().__init__(spacing=14)
+        self.store, self.plugin = store, plugin
+        self.name = plugin.get("name_fr") if is_french() and plugin.get("name_fr") else plugin["name"]
+        self.choice = None            # the size being installed
+        self.app = {"id": plugin["id"], "size": self.size()}
+        self.get_style_context().add_class("store-card")
+        icon = Gtk.Label()
+        icon.set_markup(f'<span font_family="Kiwi Icons" size="28000">{GLib.markup_escape_text(kiwi_glyph(plugin.get("icon", "puzzle")) or "✦")}</span>')
+        icon.set_size_request(56, 56)
+        icon.get_style_context().add_class("store-plugin-icon")
+        icon.set_valign(Gtk.Align.START)
+        self.pack_start(icon, False, False, 0)
+        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3)
+        n = Gtk.Label(label=self.name, xalign=0)
+        n.get_style_context().add_class("store-name")
+        text.add(n)
+        d = dim(plugin["fr"] if is_french() else plugin["en"])
+        d.set_max_width_chars(70)
+        text.add(d)
+        self.meta = dim("")
+        self.meta.get_style_context().add_class("store-meta")
+        text.add(self.meta)
+        self.progress = Gtk.ProgressBar(no_show_all=True, margin_top=4)
+        self.status = dim("")
+        self.status.set_no_show_all(True)
+        self.status.get_style_context().add_class("store-meta")
+        text.add(self.progress)
+        text.add(self.status)
+        self.pack_start(text, True, True, 0)
+        buttons = Gtk.Box(spacing=6, valign=Gtk.Align.CENTER)
+        self.install_btn = Gtk.Button(label=t("Install"))
+        self.install_btn.get_style_context().add_class("suggested-action")
+        self.install_btn.connect("clicked", lambda *_a: self.ask_install())
+        self.change_btn = Gtk.Button(label=t("Change Model…"))
+        self.change_btn.connect("clicked", lambda *_a: self.ask_install())
+        self.remove_btn = Gtk.Button(label=t("Remove"))
+        self.remove_btn.connect("clicked", lambda *_a: self.ask_remove())
+        for b in (self.install_btn, self.change_btn, self.remove_btn):
+            b.set_no_show_all(True)
+            buttons.add(b)
+        self.pack_end(buttons, False, False, 0)
+        self.busy = False
+        self.stage = None
+        self.refresh()
+
+    def size(self, choice=None):
+        choices = self.plugin.get("choices") or {}
+        if choices:
+            return choices.get(choice or next(iter(choices)), {}).get("size", 0)
+        return self.plugin.get("size", 0)
+
+    def helper_args(self, action):
+        if action == "install":
+            return ["install-plugin", self.plugin["id"]] + ([self.choice] if self.choice else [])
+        return ["remove-plugin", self.plugin["id"]]
+
+    def refresh(self, _installed=None):
+        current = plugin_choice(self.plugin["id"])
+        self.installed = current is not None
+        choices = self.plugin.get("choices") or {}
+        if choices:
+            parts = []
+            for cid, c in choices.items():
+                label = c["fr"] if is_french() else c["en"]
+                parts.append(f"{label} {size_text(c['size'])}")
+            meta = t("From Kiwi OS") + "  ·  " + "  /  ".join(parts)
+            if current in choices:
+                c = choices[current]
+                meta += "  ·  " + t("Current: {choice}", choice=(c["fr"] if is_french() else c["en"])
+                                    + f" ({c.get('model', '')})")
+        else:
+            meta = t("From Kiwi OS") + "  ·  " + size_text(self.plugin.get("size", 0))
+        self.meta.set_text(meta)
+        admin = self.store.admin
+        self.install_btn.set_visible(not self.busy and not self.installed)
+        self.change_btn.set_visible(not self.busy and self.installed and bool(choices))
+        self.remove_btn.set_visible(not self.busy and self.installed)
+        for b in (self.install_btn, self.change_btn, self.remove_btn):
+            b.set_sensitive(admin)
+        self.progress.set_visible(self.busy)
+        self.status.set_visible(self.busy)
+        if not self.busy:
+            self.status.set_text("")
+
+    def ask_install(self):
+        choices = self.plugin.get("choices") or {}
+        self.choice = None
+        if choices:
+            self.choice = self.choose(choices)
+            if not self.choice:
+                return
+        self.app = {"id": self.plugin["id"], "size": self.size(self.choice)}
+        self.store.queue("install", self)
+
+    def choose(self, choices):
+        dlg = Gtk.Dialog(transient_for=self.store, modal=True, title=self.name, resizable=False)
+        dlg.add_button(t("Cancel"), Gtk.ResponseType.CANCEL)
+        ok = dlg.add_button(t("Install"), Gtk.ResponseType.OK)
+        ok.get_style_context().add_class("suggested-action")
+        dlg.set_default_response(Gtk.ResponseType.OK)
+        box = dlg.get_content_area()
+        box.set_spacing(10)
+        box.set_border_width(18)
+        box.add(heading(t("Choose a size for {name}", name=self.name), "title-3"))
+        box.add(dim(t("You can change it later. The other size is removed to save space.")))
+        ram = memory_gb()
+        current = plugin_choice(self.plugin["id"])
+        group, radios = None, {}
+        for cid, c in choices.items():
+            r = Gtk.RadioButton(group=group)
+            group = group or r
+            col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2, margin_start=4)
+            name = heading((c["fr"] if is_french() else c["en"]) + f"  ·  {c.get('model', '')}")
+            col.add(name)
+            col.add(dim(c["about_fr"] if is_french() else c["about_en"]))
+            col.add(dim(t("{size} download · needs {ram} GB of memory", size=size_text(c["size"]), ram=c["ram"])))
+            if ram and ram < c["ram"]:
+                warn = dim(t("This computer has {ram} GB of memory: this size may be slow or not start.", ram=ram))
+                warn.get_style_context().add_class("store-warning")
+                col.add(warn)
+            r.add(col)
+            r.set_margin_top(6)
+            radios[cid] = r
+            box.add(r)
+        pick = current if current in radios else next(
+            (cid for cid, c in choices.items() if not ram or ram >= c["ram"]), next(iter(choices)))
+        radios[pick].set_active(True)
+        dlg.show_all()
+        answer = dlg.run()
+        chosen = next((cid for cid, r in radios.items() if r.get_active()), None)
+        dlg.destroy()
+        if answer != Gtk.ResponseType.OK or (chosen == current and self.installed):
+            return None
+        return chosen
+
+    def ask_remove(self):
+        if confirm(self.store, t("Remove {name}?", name=self.name),
+                   t("The plugin and everything it downloaded are removed."), t("Remove"), destructive=True):
+            run_plugins("stop", self.plugin["id"])
+            self.store.queue("remove", self)
+
+
 class Store(Gtk.ApplicationWindow):
     def __init__(self, app, _files):
         super().__init__(application=app, title=t("Kiwi Store"))
@@ -249,6 +466,7 @@ class Store(Gtk.ApplicationWindow):
         self.cards = {}
         self.stack.add_titled(self.page_apps(), "apps", t("Apps"))
         self.stack.add_titled(self.page_installed(), "installed", t("Installed"))
+        self.stack.add_titled(self.page_plugins(), "plugins", t("Plugins"))
         self.stack.add_titled(self.page_updates(), "updates", t("Updates"))
         self.stack.connect("notify::visible-child-name", lambda *_a: self.on_page())
         self.add(self.stack)
@@ -256,6 +474,8 @@ class Store(Gtk.ApplicationWindow):
 
     def after_show(self):
         self.refresh_state()
+        if OPEN_PLUGINS:
+            self.stack.set_visible_child_name("plugins")
 
     def on_key(self, _w, event):
         if self.stack.get_visible_child_name() == "apps" and event.string and event.string.isprintable() \
@@ -270,6 +490,8 @@ class Store(Gtk.ApplicationWindow):
         self.search.set_visible(self.stack.get_visible_child_name() == "apps")
         if self.stack.get_visible_child_name() == "installed":
             self.refresh_installed()
+        if self.stack.get_visible_child_name() == "plugins":
+            self.refresh_user_plugins()
 
     # ---------------------------------------------------------------- pages
     def page_apps(self):
@@ -377,6 +599,88 @@ class Store(Gtk.ApplicationWindow):
             self.installed_box.add(lb)
         self.installed_box.show_all()
 
+    def page_plugins(self):
+        sw = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin_start=28, margin_end=28,
+                      margin_top=20, margin_bottom=28)
+        if not self.admin:
+            banner = dim(t("Only an administrator can install or remove apps."))
+            banner.get_style_context().add_class("store-banner")
+            col.add(banner)
+        col.add(heading(t("Plugins"), "title-2"))
+        col.add(dim(t("Plugins add a button to the top bar. Nothing is installed until you choose it, and "
+                      "removing a plugin gives all its space back.")))
+        self.plugin_cards = []
+        for plugin in self.catalog.get("plugins", []):
+            card = PluginCard(self, plugin)
+            self.plugin_cards.append(card)
+            col.add(card)
+        title = heading(t("Your Plugins"), "title-2")
+        title.set_margin_top(18)
+        head = Gtk.Box(spacing=12)
+        head.pack_start(title, True, True, 0)
+        add = Gtk.Button(label=t("Install from File…"), valign=Gtk.Align.END)
+        add.connect("clicked", lambda *_a: self.install_plugin_file())
+        head.pack_end(add, False, False, 0)
+        col.add(head)
+        col.add(dim(t("Plugins you installed from a file. Only install plugins from people you trust.")))
+        self.user_plugins = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        col.add(self.user_plugins)
+        sw.add(col)
+        return sw
+
+    def refresh_user_plugins(self):
+        for c in self.user_plugins.get_children():
+            self.user_plugins.remove(c)
+        try:
+            found = [p for p in json.loads(subprocess.run(["kiwi-plugins", "list"], capture_output=True, text=True,
+                                                          timeout=20).stdout or "[]") if not p.get("official")]
+        except (OSError, ValueError, subprocess.SubprocessError):
+            found = []
+        if not found:
+            self.user_plugins.add(dim(t("No plugins of your own yet.")))
+        else:
+            lb = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+            lb.get_style_context().add_class("card")
+            for p in found:
+                row = Gtk.Box(spacing=12, margin_start=12, margin_end=12, margin_top=8, margin_bottom=8)
+                text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+                text.add(heading(p["name"]))
+                extra = "  ·  ".join(x for x in (p.get("description", ""),
+                                                 t("by {author}", author=p["author"]) if p.get("author") else "",
+                                                 p.get("version", "")) if x)
+                if extra:
+                    text.add(dim(extra))
+                row.pack_start(text, True, True, 0)
+                r = Gtk.Button(label=t("Remove"), valign=Gtk.Align.CENTER)
+                r.connect("clicked", lambda _b, p=p: self.remove_user_plugin(p))
+                row.pack_end(r, False, False, 0)
+                lb.add(row)
+            self.user_plugins.add(lb)
+        self.user_plugins.show_all()
+
+    def install_plugin_file(self):
+        dlg = Gtk.FileChooserNative(title=t("Install from File…"), transient_for=self,
+                                    action=Gtk.FileChooserAction.OPEN)
+        f = Gtk.FileFilter()
+        f.set_name(t("Kiwi OS plugins"))
+        f.add_pattern("*.kiwiplugin")
+        f.add_pattern("*.zip")
+        dlg.add_filter(f)
+        if dlg.run() == Gtk.ResponseType.ACCEPT and dlg.get_filename():
+            path = dlg.get_filename()
+            dlg.destroy()
+            subprocess.run(["kiwi-plugins", "install-file", path])      # asks first, in its own dialog
+            self.refresh_user_plugins()
+            return
+        dlg.destroy()
+
+    def remove_user_plugin(self, p):
+        if confirm(self, t("Remove {name}?", name=p["name"]),
+                   t("The plugin and everything it downloaded are removed."), t("Remove"), destructive=True):
+            subprocess.run(["kiwi-plugins", "remove", p["id"]])
+            self.refresh_user_plugins()
+
     def page_updates(self):
         box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, halign=Gtk.Align.CENTER,
                       valign=Gtk.Align.CENTER)
@@ -425,6 +729,8 @@ class Store(Gtk.ApplicationWindow):
     def apply_state(self, ids):
         for app_id, card in self.cards.items():
             card.refresh(app_id in ids)
+        for card in self.plugin_cards:
+            card.refresh()
         if self.stack.get_visible_child_name() == "installed":
             self.refresh_installed()
         return False
@@ -487,7 +793,8 @@ class Store(Gtk.ApplicationWindow):
             return
         self.running = self.jobs.pop(0)
         action, card = self.running
-        args = [action, card.app["id"]] if card else [action]
+        args = card.helper_args(action) if hasattr(card, "helper_args") else [action, card.app["id"]] if card \
+            else [action]
 
         def work():
             proc = subprocess.Popen(HELPER + args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
@@ -538,6 +845,10 @@ class Store(Gtk.ApplicationWindow):
         return False
 
     def on_job_done(self, card, action, ok, error):
+        if isinstance(card, PluginCard):
+            run_plugins("bar")             # add or remove its button in the top bar
+            if ok and action == "install":
+                run_plugins("start-one", card.plugin["id"])
         if card:
             card.busy = False
             card.stage = None

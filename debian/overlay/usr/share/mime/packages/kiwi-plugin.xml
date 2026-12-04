@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-kiwiplugin">
+    <comment>Kiwi OS plugin</comment>
+    <comment xml:lang="fr">Module Kiwi OS</comment>
+    <sub-class-of type="application/zip"/>
+    <icon name="application-x-addon"/>
+    <glob pattern="*.kiwiplugin" weight="80"/>
+  </mime-type>
+</mime-info>

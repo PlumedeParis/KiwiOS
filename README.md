@@ -64,6 +64,12 @@ Kiwi OS comes in two editions:
 - **Windows programs** (new in 2.3): double-click an .exe or .msi file. Wine
   is downloaded only the first time (about 130 MB); many apps and older games
   work, not all.
+- **Plugins** (new in 2.4): add-ons with a button in the top bar, from the
+  Kiwi Store's Plugins tab. **Kiwi AI** is a private assistant that runs on
+  your computer (Small: about 1.4 GB, Large: about 3.1 GB) and asks before
+  doing anything; the **Screen Recorder** records the screen with sound.
+  Nothing is installed until you choose it. You can also make your own:
+  [docs/PLUGINS.md](docs/PLUGINS.md).
 - **Light on resources**: no blur or GPU effects are required; the Dock and
   top bar sleep when nothing changes, and the desktop uses the GPU only when
   the virtual machine really has 3D acceleration.

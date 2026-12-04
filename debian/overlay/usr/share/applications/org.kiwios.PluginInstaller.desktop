@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Plugin Installer
+Name[fr]=Installateur de modules
+Comment=Install a Kiwi OS plugin
+Comment[fr]=Installer un module Kiwi OS
+Exec=kiwi-plugins install-file %f
+Icon=application-x-addon
+MimeType=application/x-kiwiplugin;
+NoDisplay=true
+Terminal=false

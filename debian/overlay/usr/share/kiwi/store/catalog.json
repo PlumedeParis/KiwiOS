@@ -9,6 +9,40 @@
     {"id": "dev", "en": "Development", "fr": "Développement"},
     {"id": "utilities", "en": "Utilities", "fr": "Utilitaires"}
   ],
+  "plugins": [
+    {"id": "ai-assistant", "name": "Kiwi AI", "name_fr": "Kiwi IA", "icon": "sparkles",
+     "en": "A private AI assistant that runs on this computer, even offline. Ask it questions, or to open apps, find files and change settings: it always asks before doing anything.",
+     "fr": "Un assistant IA privé qui fonctionne sur cet ordinateur, même hors ligne. Posez-lui des questions, ou demandez-lui d’ouvrir des applications, de trouver des fichiers ou de changer des réglages : il demande toujours avant d’agir.",
+     "packages": ["libgomp1"],
+     "downloads": [
+      {"url": "https://github.com/ggml-org/llama.cpp/releases/download/b12986/llama-b12986-bin-ubuntu-x64.tar.gz",
+       "sha256": "bfd3da4c02d8ef0df39c4a136a91c8f407f30076fa204a8ad743d27f64c06863", "bytes": 23776436,
+       "to": "llama", "unpack": "tar",
+       "keep": ["llama-server", "libllama.so*", "libllama-common.so*", "libllama-server-impl.so", "libmtmd.so*",
+                "libggml*.so*", "LICENSE*"]}
+     ],
+     "choices": {
+      "small": {"en": "Small", "fr": "Petit", "size": 1450, "ram": 4,
+                "about_en": "Quick, works with 4 GB of memory. Good for simple questions and help with Kiwi OS.",
+                "about_fr": "Rapide, fonctionne avec 4 Go de mémoire. Bien pour les questions simples et l’aide sur Kiwi OS.",
+                "model": "Qwen3.5 2B",
+                "downloads": [{"url": "https://huggingface.co/bartowski/Qwen_Qwen3.5-2B-GGUF/resolve/7d26695454df6de5fbcce2e58681e62dae06ce43/Qwen_Qwen3.5-2B-Q4_K_M.gguf",
+                               "sha256": "57a1085840f497d764a7fc5d346922dbde961efb54cc792ea81d694fd846a1d8",
+                               "bytes": 1396198496, "to": "model-small.gguf"}]},
+      "large": {"en": "Large", "fr": "Grand", "size": 3070, "ram": 8,
+                "about_en": "Smarter, better at longer tasks. Needs 8 GB of memory and is slower.",
+                "about_fr": "Plus intelligent, meilleur pour les tâches longues. Demande 8 Go de mémoire et est plus lent.",
+                "model": "Qwen3.5 4B",
+                "downloads": [{"url": "https://huggingface.co/bartowski/Qwen_Qwen3.5-4B-GGUF/resolve/4168f45a16a1290d65a4ec0fa312ae917a4c15d6/Qwen_Qwen3.5-4B-Q4_K_M.gguf",
+                               "sha256": "13c16f426047e2de38cd075bdade4a7bcbc8c774384876f677740cda65f8a983",
+                               "bytes": 3013027808, "to": "model-large.gguf"}]}
+     }},
+    {"id": "recorder", "name": "Screen Recorder", "name_fr": "Enregistreur d’écran", "icon": "video",
+     "size": 82,
+     "en": "Record the whole screen or a part of it, with sound if you like, from a button in the top bar. Videos go to your Videos folder.",
+     "fr": "Enregistrez tout l’écran ou une partie, avec le son si vous voulez, depuis un bouton de la barre du haut. Les vidéos vont dans votre dossier Vidéos.",
+     "packages": ["wf-recorder", "slurp"]}
+  ],
   "apps": [
     {"id": "windows-support", "name": "Windows App Support", "name_fr": "Applications Windows",
      "category": "utilities", "source": "flathub", "ref": "org.winehq.Wine", "branch": "wow64-25.08",

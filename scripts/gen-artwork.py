@@ -432,7 +432,11 @@ ICON_COLOURS = {
 }
 PANEL_GLYPHS = ["layout-grid", "wifi", "wifi-off", "ethernet-port", "unplug", "volume-2", "volume-1",
                 "volume-x", "volume", "power", "lock", "log-out", "rotate-ccw", "keyboard", "search",
-                "chevron-down", "settings", "bell-off", "toggle-right"]
+                "chevron-down", "settings", "bell-off", "toggle-right",
+                # for plugins' top-bar buttons ("icon" in plugin.json); append only, never reorder
+                "sparkles", "bot", "circle-dot", "square", "video", "puzzle", "cloud", "clipboard",
+                "music", "timer", "star", "heart", "zap", "terminal", "globe", "calendar",
+                "message-circle", "bookmark", "camera", "sun", "moon", "mic", "cpu", "coffee"]
 
 
 def lucide():

@@ -33,3 +33,16 @@ tooltip label { color: #FFFFFF; }
 #custom-kbd { font-size: 11px; font-weight: 700; }
 #clock { font-weight: 500; padding: 0 10px; }
 #network.disconnected, #custom-volume.muted { opacity: 0.6; }
+/* plugin buttons (kiwi-plugins) */
+.kiwi-plugin {
+  padding: 0 8px;
+  margin: 3px 1px;
+  border-radius: 7px;
+  color: #FFFFFF;
+  font-family: "Kiwi Icons", "Inter";
+  font-size: 15px;
+  transition: background-color 150ms ease;
+}
+.kiwi-plugin:hover { background: rgba(255, 255, 255, 0.14); }
+.kiwi-plugin.active { background: rgba(255, 69, 58, 0.85); color: #FFFFFF; font-family: "Inter", "Kiwi Icons"; font-size: 12px; font-weight: 600; }
+.kiwi-plugin.busy { opacity: 0.6; }

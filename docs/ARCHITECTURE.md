@@ -180,6 +180,33 @@ French); icons are in `/usr/share/kiwi/store/icons`. `store-helper` prints
 A Flathub entry may name a `branch` and `mask` patterns (refs Flatpak must
 never install, even as related refs in later updates).
 
+### Plugins (2.4)
+
+`kiwi-plugins` (as the user) finds installed plugins: official ones in
+`/usr/share/kiwi/plugins/ID` once `/var/lib/kiwi/plugins/ID/installed.json`
+exists, and the user's own in `~/.local/share/kiwi/plugins/ID`. The top bar's
+config includes `$XDG_RUNTIME_DIR/kiwi-plugins-bar.json`, which `kiwi-plugins
+bar` writes (a `group/kiwi-plugins` of `custom/plugin-ID` modules, one
+real-time signal each from SIGRTMIN+11) before waybar starts at login and
+again after every install or removal, then reloads waybar with SIGUSR2.
+
+Official plugins are catalog entries under `"plugins"`. `store-helper
+install-plugin ID [CHOICE]` installs their Debian packages
+(`--no-install-recommends`, recorded as `added_packages`) and downloads their
+files into `/var/lib/kiwi/plugins/ID` (checked with SHA-256, resumable
+`.part` files; tarballs unpacked with only the listed `keep` globs).
+`remove-plugin` deletes that folder, marks the added packages as automatic
+and runs `apt autoremove`, so packages something else needs are kept.
+
+Kiwi AI (`plugins/ai-assistant/kiwi-ai`) is a layer-shell panel. It starts
+`llama-server --jinja --parallel 1 -c 6144` on a free 127.0.0.1 port when
+opened and stops it 10 minutes after it was hidden. Chat goes through the
+OpenAI-style `/v1/chat/completions` with streaming and tools; thinking is
+off (`chat_template_kwargs`). Tools that only read (`find_files`,
+`system_info`) run directly; every other tool shows an Allow / Don't Allow
+card first. The Screen Recorder runs `wf-recorder` (plus `slurp` for an
+area) and refreshes its button every second with `kiwi-plugins refresh`.
+
 ### Windows programs (2.3)
 
 `kiwi-windows-app` is the handler for `.exe`, `.msi`, `.lnk` and `.bat` files

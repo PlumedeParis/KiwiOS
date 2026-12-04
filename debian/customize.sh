@@ -171,6 +171,9 @@ done
 # Kiwi OS 2 files replace the shared ones where both exist
 put "$FULL" /
 chmod 0755 /usr/bin/kiwi-* /usr/libexec/kiwi/*
+# official plugins (installed from the Kiwi Store; see docs/PLUGINS.md)
+find /usr/share/kiwi/plugins -type f ! -name '*.json' -exec chmod 0755 {} +
+install -d -m 0755 /var/lib/kiwi/plugins
 chmod 0440 /etc/sudoers.d/kiwi
 # traffic-light window buttons for every Kiwi window theme
 for t in /usr/share/themes/Kiwi*/openbox-3; do
@@ -233,6 +236,7 @@ fc-cache -f >/dev/null
 gtk-update-icon-cache -q -f -t /usr/share/icons/hicolor || true
 gtk-update-icon-cache -q -f -t /usr/share/icons/Adwaita || true
 update-desktop-database -q /usr/share/applications || true
+update-mime-database /usr/share/mime || true
 glib-compile-schemas /usr/share/glib-2.0/schemas || true
 update-initramfs -u -k all
 

@@ -909,6 +909,19 @@ tooltip label {{ color: {r['fg']}; }}
 #custom-kbd {{ font-size: 11px; font-weight: 700; }}
 #clock {{ font-weight: 500; padding: 0 10px; }}
 #network.disconnected, #custom-volume.muted {{ opacity: 0.6; }}
+/* plugin buttons (kiwi-plugins) */
+.kiwi-plugin {{
+  padding: 0 8px;
+  margin: 3px 1px;
+  border-radius: 7px;
+  color: {fg};
+  font-family: "Kiwi Icons", "{TYPE['ui']}";
+  font-size: 15px;
+  transition: background-color 150ms ease;
+}}
+.kiwi-plugin:hover {{ background: {hover}; }}
+.kiwi-plugin.active {{ background: {rgba("#FF453A", 0.85)}; color: #FFFFFF; font-family: "{TYPE['ui']}", "Kiwi Icons"; font-size: 12px; font-weight: 600; }}
+.kiwi-plugin.busy {{ opacity: 0.6; }}
 """
 
 
@@ -923,7 +936,10 @@ def waybar_config_glass():
         "layer": "top", "position": "top", "height": 30, "spacing": 0,
         "modules-left": ["image#kiwi", "custom/app"],
         "modules-center": [],
-        "modules-right": ["custom/kbd", "network", "custom/volume", "custom/control", "clock"],
+        "modules-right": ["group/kiwi-plugins", "custom/kbd", "network", "custom/volume", "custom/control",
+                          "clock"],
+        # plugin buttons: "group/kiwi-plugins" is written at each login by "kiwi-plugins bar"
+        "include": ["$XDG_RUNTIME_DIR/kiwi-plugins-bar.json"],
         "image#kiwi": {"exec": "kiwi-pin logo", "size": 16, "on-click": "kiwi-control system",
                        "tooltip": False},
         "custom/app": {"exec": "kiwi-pin active", "interval": "once", "signal": 10, "format": "{}",
