@@ -4,6 +4,38 @@ All notable changes to Kiwi OS are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.5.0] - 2026-12-04
+
+Three new plugins in the Kiwi Store.
+
+### Added
+- Quick Translate plugin: translate between English and French without
+  internet. Select text in any app and click the button, or type in the
+  panel; it guesses the language, translates as you type, and has Copy,
+  Paste and swap buttons. About 160 MB to download (CTranslate2 engine and
+  OPUS-MT models); your text never leaves the computer.
+- Speed Test plugin: download, upload and ping, with a verdict in plain
+  words ("Good: HD video and video calls work well"). Uses Cloudflare's
+  speed test servers; a test stops after about 8 seconds per direction and
+  uses at most 250 MB of data. The last result shows when you hover over
+  the button.
+- Network Usage plugin: your download and upload speed, live in the top
+  bar, and how much was received and sent since start-up.
+- Plugins can now "stream" their button (a live value without running a
+  command every second); see docs/PLUGINS.md.
+
+### Fixed
+- Kiwi AI: clicking its button a second time now hides the panel (it only
+  worked once).
+- Your own plugins: scripts in a `.kiwiplugin` file keep their
+  "executable" permission.
+- Kiwi Store: plugin downloads work with servers that refuse unknown
+  programs (the Store now names itself).
+- Kiwi Store: without internet, installing an app or a plugin now says
+  "Check your internet connection" instead of "Unable to locate package".
+  If the package lists are just old, the Store refreshes them and tries
+  again.
+
 ## [2.4.0] - 2026-12-04
 
 Plugins: small add-ons with a button in the top bar. Two official ones to

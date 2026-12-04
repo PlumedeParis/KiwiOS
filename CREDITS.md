@@ -67,6 +67,11 @@ the Kiwi OS image.
 | [llama.cpp](https://github.com/ggml-org/llama.cpp) (llama-server, release b12986) | MIT | [GitHub releases](https://github.com/ggml-org/llama.cpp/releases/tag/b12986) |
 | Qwen3.5 2B and 4B (Qwen team, Alibaba Cloud), GGUF Q4_K_M by bartowski | Apache-2.0 | [Qwen3.5-2B GGUF](https://huggingface.co/bartowski/Qwen_Qwen3.5-2B-GGUF), [Qwen3.5-4B GGUF](https://huggingface.co/bartowski/Qwen_Qwen3.5-4B-GGUF) |
 | [wf-recorder](https://github.com/ammen99/wf-recorder) (Debian package) | MIT | Debian 13 |
+| [CTranslate2](https://github.com/OpenNMT/CTranslate2) 4.9.1 (OpenNMT) | MIT | [PyPI](https://pypi.org/project/ctranslate2/4.9.1/) |
+| OPUS-MT English→French and French→English, by Jörg Tiedemann and Santhosh Thottingal (University of Helsinki), packaged by Argos Translate (version 1.9) | CC BY 4.0 | [Opus-MT](https://github.com/Helsinki-NLP/Opus-MT), [argospm-index](https://github.com/argosopentech/argospm-index) |
+
+The Speed Test plugin measures against Cloudflare's public speed test
+service (speed.cloudflare.com); Kiwi OS is not affiliated with Cloudflare.
 
 ### Wine
 

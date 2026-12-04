@@ -1,8 +1,8 @@
 # Kiwi OS plugins
 
-A plugin is a small add-on with a button in the top bar. Kiwi OS has two
-official plugins in the Kiwi Store (Plugins tab): **Kiwi AI** and the
-**Screen Recorder**. You can also make your own.
+A plugin is a small add-on with a button in the top bar. Kiwi OS has five
+official plugins in the Kiwi Store (Plugins tab): **Kiwi AI**, the
+**Screen Recorder**, **Quick Translate**, **Speed Test** and **Network Usage**. You can also make your own.
 
 Nothing is installed until you choose it. Removing a plugin gives all its
 space back.
@@ -12,6 +12,9 @@ space back.
 | Kiwi AI, Small | about 1.4 GB | Qwen3.5 2B model + llama.cpp engine (about 46 MB) |
 | Kiwi AI, Large | about 3.1 GB | Qwen3.5 4B model + the same engine |
 | Screen Recorder | about 30 MB (82 MB on disk) | wf-recorder from Debian |
+| Quick Translate | about 160 MB (250 MB on disk) | CTranslate2 engine + English→French and French→English models |
+| Speed Test | nothing (a few KB, part of Kiwi OS) | a test talks to speed.cloudflare.com and uses up to 250 MB of data |
+| Network Usage | nothing (a few KB, part of Kiwi OS) | reads the system's network counters |
 
 ## Where plugins live
 
@@ -82,10 +85,11 @@ plugin can run programs as you.
 
 | Key | Meaning |
 |---|---|
-| `icon` | A Kiwi Icons name: `sparkles`, `bot`, `circle-dot`, `square`, `video`, `puzzle`, `cloud`, `clipboard`, `music`, `timer`, `star`, `heart`, `zap`, `terminal`, `globe`, `calendar`, `message-circle`, `bookmark`, `camera`, `sun`, `moon`, `mic`, `cpu`, `coffee`. |
+| `icon` | A Kiwi Icons name: `sparkles`, `bot`, `circle-dot`, `square`, `video`, `puzzle`, `cloud`, `clipboard`, `music`, `timer`, `star`, `heart`, `zap`, `terminal`, `globe`, `calendar`, `message-circle`, `bookmark`, `camera`, `sun`, `moon`, `mic`, `cpu`, `coffee`, `gauge`, `arrow-down-up`, `languages`. |
 | `text` | Text to show instead of an icon (up to 12 characters). |
 | `tooltip`, `tooltip_fr` | Shown when you hover over the button. |
 | `status` | A command that prints one line of JSON: `{"text": "...", "tooltip": "...", "class": "..."}`. Every key is optional. `class` can be `active` (red, for "recording" or "on") or `busy` (dimmed). |
+| `stream` | `true`: the `status` command keeps running and prints a new JSON line each time the button should change (a live value, for example). Lighter than running a command every second. |
 | `click`, `right_click`, `middle_click`, `scroll_up`, `scroll_down` | Commands for each mouse action. |
 
 Commands run with `sh`, as you, in the plugin's folder, with these
@@ -99,7 +103,17 @@ variables:
 | `KIWI_PLUGIN_STATE` | `/var/lib/kiwi/plugins/ID` (official plugins' downloads). |
 
 The button's status is read once when the bar starts. To update it (for a
-timer, say), run `kiwi-plugins refresh ID`.
+timer, say), run `kiwi-plugins refresh ID`, or use `"stream": true`.
+
+A stream example, a clock with seconds (`status` is `./clock.sh`):
+
+```sh
+#!/bin/sh
+while :; do
+	printf '{"text": "%s"}\n' "$(date +%H:%M:%S)"
+	sleep 1
+done
+```
 
 ### Rules
 
@@ -114,6 +128,7 @@ timer, say), run `kiwi-plugins refresh ID`.
 kiwi-plugins list                 installed plugins (JSON)
 kiwi-plugins bar                  rewrite the top bar's buttons and reload the bar
 kiwi-plugins status ID            the button's text (run by the top bar)
+kiwi-plugins stream ID            the same for "stream" plugins (one line per update)
 kiwi-plugins run ID ACTION        click, right_click, middle_click, scroll_up, scroll_down
 kiwi-plugins refresh ID           ask the top bar to read the button's status again
 kiwi-plugins start                run every plugin's "start" command (at login)
@@ -122,6 +137,20 @@ kiwi-plugins stop ID              run one plugin's "stop" command
 kiwi-plugins install-file FILE    install your own plugin (asks first)
 kiwi-plugins remove ID            remove one of your own plugins
 ```
+
+## How Quick Translate works
+
+- The Store downloads the [CTranslate2](https://github.com/OpenNMT/CTranslate2)
+  engine (version 4.9.1, MIT, the Python wheel from PyPI) and two
+  [OPUS-MT](https://github.com/Helsinki-NLP/Opus-MT) models (English→French and
+  French→English, CC BY 4.0) as packaged by
+  [Argos Translate](https://github.com/argosopentech/argos-translate). Only
+  the parts needed to translate are kept (no PyTorch).
+- Select text in any app and click the button: it is translated at once.
+  Kiwi OS guesses whether the text is English or French; the ⇄ button
+  swaps the languages (and translates the result back).
+- Everything runs on the computer. The models are loaded on first use and
+  unloaded 10 minutes after you close the panel.
 
 ## How Kiwi AI works
 

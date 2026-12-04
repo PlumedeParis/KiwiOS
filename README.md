@@ -68,6 +68,8 @@ Kiwi OS comes in two editions:
   Kiwi Store's Plugins tab. **Kiwi AI** is a private assistant that runs on
   your computer (Small: about 1.4 GB, Large: about 3.1 GB) and asks before
   doing anything; the **Screen Recorder** records the screen with sound.
+  New in 2.5: **Quick Translate** (English ↔ French, offline), **Speed Test**
+  and **Network Usage**.
   Nothing is installed until you choose it. You can also make your own:
   [docs/PLUGINS.md](docs/PLUGINS.md).
 - **Light on resources**: no blur or GPU effects are required; the Dock and

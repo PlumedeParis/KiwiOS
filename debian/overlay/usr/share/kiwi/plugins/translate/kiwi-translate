@@ -1,0 +1,389 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Kiwi OS Quick Translate plugin: English <-> French, offline.
+
+    kiwi-translate --toggle          show or hide the panel (the top-bar button);
+                                     selected text is translated straight away
+    kiwi-translate --quit            close it and free the memory
+    kiwi-translate --text TEXT [--to en|fr]
+                                     print a translation (for scripts and tests)
+
+The Kiwi Store downloaded the CTranslate2 engine (MIT) and two OPUS-MT models
+(CC BY 4.0, packaged by Argos Translate) into /var/lib/kiwi/plugins/translate/.
+Nothing is sent over the network. The models are loaded on first use and
+unloaded 10 minutes after the panel was closed.
+"""
+import os
+import re
+import signal
+import sys
+import threading
+import time
+
+PID = "translate"
+STATE = os.environ.get("KIWI_PLUGIN_STATE") or f"/var/lib/kiwi/plugins/{PID}"
+PIDFILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "kiwi-translate.pid")
+FR = os.environ.get("LANG", "").startswith("fr")
+IDLE_QUIT = 10 * 60
+NAMES = {"en": ("English", "Anglais"), "fr": ("Français", "Français")}
+
+T = {
+    "Translate": "Traduire", "Copy": "Copier", "Paste": "Coller", "Copied": "Copié",
+    "Type or paste text here…": "Écrivez ou collez du texte ici…",
+    "Loading the translator…": "Chargement du traducteur…", "Translating…": "Traduction…",
+    "Swap languages": "Inverser les langues",
+    "Quick Translate is not installed. Install it from the Kiwi Store (Plugins).":
+        "La traduction rapide n’est pas installée. Installez-la depuis le Kiwi Store (Modules).",
+    "Works offline: your text never leaves this computer.":
+        "Fonctionne hors ligne : votre texte ne quitte jamais cet ordinateur.",
+}
+
+
+def tr(s):
+    return T.get(s, s) if FR else s
+
+
+def lang_name(code):
+    return NAMES[code][1 if FR else 0]
+
+
+# ------------------------------------------------------------------ engine
+FR_WORDS = set("le la les des est et une un pour que qui dans pas vous je nous il elle ce cette sont avec sur "
+               "du au aux mais ou donc très plus tout bien être avoir fait faire mon ma mes ton ta tes".split())
+EN_WORDS = set("the and is are you of to for that with this it be have has was were not on at by from they "
+               "we he she my your will can what which there their an".split())
+
+
+def detect(text):
+    """'fr' or 'en' (a guess good enough to pick the direction)."""
+    words = re.findall(r"[a-zàâçéèêëîïôûùüÿœæ']+", text.lower())
+    fr = sum(w in FR_WORDS for w in words) + 2 * len(re.findall(r"[àâçéèêëîïôûùüœ]", text.lower()))
+    en = sum(w in EN_WORDS for w in words)
+    return "fr" if fr > en else "en"
+
+
+SENTENCE_END = re.compile(r"(?<=[.!?…])\s+(?=[\"«“(\[]?[A-ZÀ-ÖØ-Þ0-9])")
+
+
+class Engine:
+    def __init__(self):
+        self.models = {}
+        self.lock = threading.Lock()
+
+    @staticmethod
+    def available():
+        return all(os.path.exists(os.path.join(STATE, p)) for p in
+                   ("engine/ctranslate2/__init__.py", "en-fr/model/model.bin", "fr-en/model/model.bin"))
+
+    def load(self, pair):
+        with self.lock:
+            if pair not in self.models:
+                sys.path.insert(0, os.path.join(STATE, "engine"))
+                import ctranslate2
+                import sentencepiece
+                folder = os.path.join(STATE, pair)
+                sp = sentencepiece.SentencePieceProcessor(model_file=os.path.join(folder, "sentencepiece.model"))
+                model = ctranslate2.Translator(os.path.join(folder, "model"), device="cpu", compute_type="int8",
+                                               inter_threads=1, intra_threads=max(1, min(4, os.cpu_count() or 1)))
+                self.models[pair] = (sp, model)
+            return self.models[pair]
+
+    def translate(self, text, source, target):
+        sp, model = self.load(f"{source}-{target}")
+        out_lines = []
+        for line in text.split("\n"):
+            if not line.strip():
+                out_lines.append(line)
+                continue
+            sentences = [s for s in SENTENCE_END.split(line.strip()) if s.strip()]
+            batch = [sp.encode(s, out_type=str) for s in sentences]
+            results = model.translate_batch(batch, beam_size=2, max_decoding_length=300)
+            # the models' target words are not all in the source tokenizer: join the pieces directly
+            out_lines.append(" ".join("".join(r.hypotheses[0]).replace("\u2581", " ").strip() for r in results))
+        return "\n".join(out_lines)
+
+
+# ---------------------------------------------------------------------- UI
+def read_selection():
+    """The text selected in any app (the "primary selection"). wl-paste reads it through the
+    compositor, which works even though this panel does not have the keyboard yet."""
+    import subprocess
+    try:
+        r = subprocess.run(["wl-paste", "--primary", "--no-newline", "--type", "text"],
+                           capture_output=True, timeout=2)
+        return r.stdout.decode("utf-8", "replace") if r.returncode == 0 else ""
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def run_panel():
+    import gi
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    gi.require_version("GtkLayerShell", "0.1")
+    from gi.repository import Gdk, GLib, Gtk, GtkLayerShell
+
+    engine = Engine()
+    css = Gtk.CssProvider()
+    css.load_from_data(b"""
+    window { background: transparent; }
+    .tr-card { background-color: alpha(@theme_bg_color, 0.985); border-radius: 16px;
+               border: 1px solid alpha(@theme_fg_color, 0.10); box-shadow: 0 3px 9px rgba(0,0,0,0.30); }
+    .tr-title { font-weight: 700; font-size: 15px; }
+    .tr-box { background-color: alpha(@theme_fg_color, 0.05); border-radius: 10px;
+              border: 1px solid alpha(@theme_fg_color, 0.08); }
+    .tr-box textview, .tr-box textview text { background: transparent; font-size: 14px; }
+    .tr-lang { font-weight: 600; }
+    .tr-small { font-size: 11px; opacity: 0.6; }
+    .tr-hint { opacity: 0.45; font-size: 14px; }
+    """)
+    Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+    win = Gtk.Window()
+    visual = win.get_screen().get_rgba_visual()
+    if visual:
+        win.set_visual(visual)
+    win.set_app_paintable(True)
+    GtkLayerShell.init_for_window(win)
+    GtkLayerShell.set_namespace(win, "kiwi-translate")
+    GtkLayerShell.set_layer(win, GtkLayerShell.Layer.TOP)
+    GtkLayerShell.set_anchor(win, GtkLayerShell.Edge.TOP, True)
+    GtkLayerShell.set_anchor(win, GtkLayerShell.Edge.RIGHT, True)
+    GtkLayerShell.set_margin(win, GtkLayerShell.Edge.TOP, 2)
+    GtkLayerShell.set_margin(win, GtkLayerShell.Edge.RIGHT, 4)
+    GtkLayerShell.set_keyboard_mode(win, GtkLayerShell.KeyboardMode.ON_DEMAND)
+
+    outer = Gtk.Box(margin=10)
+    card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+    card.get_style_context().add_class("tr-card")
+    inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, margin=16)
+    inner.set_size_request(420, -1)
+    card.add(inner)
+    outer.add(card)
+    win.add(outer)
+
+    head = Gtk.Box()
+    title = Gtk.Label(label=tr("Translate"), xalign=0)
+    title.get_style_context().add_class("tr-title")
+    head.pack_start(title, True, True, 0)
+    close = Gtk.Button.new_from_icon_name("window-close-symbolic", Gtk.IconSize.MENU)
+    close.set_relief(Gtk.ReliefStyle.NONE)
+    head.pack_end(close, False, False, 0)
+    inner.add(head)
+
+    st = {"source": "fr" if FR else "en", "manual": False, "job": 0, "hidden_since": None}
+
+    langs = Gtk.Box(spacing=8)
+    src_lab = Gtk.Label(xalign=0.5)
+    dst_lab = Gtk.Label(xalign=0.5)
+    for lab in (src_lab, dst_lab):
+        lab.get_style_context().add_class("tr-lang")
+    swap = Gtk.Button.new_from_icon_name("media-playlist-repeat-symbolic", Gtk.IconSize.BUTTON)
+    swap.set_tooltip_text(tr("Swap languages"))
+    langs.pack_start(src_lab, True, True, 0)
+    langs.pack_start(swap, False, False, 0)
+    langs.pack_start(dst_lab, True, True, 0)
+    inner.add(langs)
+
+    def textbox(editable):
+        frame = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
+        frame.get_style_context().add_class("tr-box")
+        frame.set_size_request(-1, 120)
+        view = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, editable=editable, cursor_visible=editable,
+                            left_margin=10, right_margin=10, top_margin=8, bottom_margin=8)
+        frame.add(view)
+        return frame, view
+
+    src_frame, src = textbox(True)
+    overlay = Gtk.Overlay()
+    overlay.add(src_frame)
+    hint = Gtk.Label(label=tr("Type or paste text here…"), halign=Gtk.Align.START, valign=Gtk.Align.START,
+                     margin_start=12, margin_top=8)
+    hint.get_style_context().add_class("tr-hint")
+    overlay.add_overlay(hint)
+    overlay.set_overlay_pass_through(hint, True)
+    inner.add(overlay)
+    dst_frame, dst = textbox(False)
+    inner.add(dst_frame)
+
+    row = Gtk.Box(spacing=6)
+    status = Gtk.Label(xalign=0)
+    status.get_style_context().add_class("tr-small")
+    paste = Gtk.Button(label=tr("Paste"))
+    copy = Gtk.Button(label=tr("Copy"))
+    copy.get_style_context().add_class("suggested-action")
+    row.pack_start(status, True, True, 0)
+    row.pack_end(copy, False, False, 0)
+    row.pack_end(paste, False, False, 0)
+    inner.add(row)
+    note = Gtk.Label(label=tr("Works offline: your text never leaves this computer."), xalign=0)
+    note.get_style_context().add_class("tr-small")
+    inner.add(note)
+
+    def show_langs():
+        target = "en" if st["source"] == "fr" else "fr"
+        src_lab.set_text(lang_name(st["source"]))
+        dst_lab.set_text(lang_name(target))
+
+    def get_text():
+        b = src.get_buffer()
+        return b.get_text(b.get_start_iter(), b.get_end_iter(), False)
+
+    def translate_now():
+        st["timer"] = None
+        text = get_text().strip()
+        hint.set_visible(not get_text())
+        st["job"] += 1
+        job = st["job"]
+        if not text:
+            dst.get_buffer().set_text("")
+            status.set_text("")
+            return False
+        if not st["manual"] and len(text) >= 12:
+            st["source"] = detect(text)
+            show_langs()
+        source = st["source"]
+        target = "en" if source == "fr" else "fr"
+        status.set_text(tr("Translating…") if f"{source}-{target}" in engine.models
+                        else tr("Loading the translator…"))
+
+        def work():
+            try:
+                out = engine.translate(text, source, target)
+            except Exception as e:          # noqa: BLE001 - show any engine problem in the panel
+                out, err = "", str(e)
+            else:
+                err = ""
+
+            def done():
+                if job == st["job"]:
+                    dst.get_buffer().set_text(out)
+                    status.set_text(err)
+                return False
+            GLib.idle_add(done)
+        threading.Thread(target=work, daemon=True).start()
+        return False
+
+    def later(*_a):
+        hint.set_visible(not get_text())
+        if st.get("timer"):
+            GLib.source_remove(st["timer"])
+        st["timer"] = GLib.timeout_add(600, translate_now)
+
+    def on_swap(*_a):
+        st["source"] = "en" if st["source"] == "fr" else "fr"
+        st["manual"] = True
+        b = dst.get_buffer()
+        out = b.get_text(b.get_start_iter(), b.get_end_iter(), False)
+        show_langs()
+        if out.strip():
+            src.get_buffer().set_text(out)      # translate the result back
+        translate_now()
+
+    clipboard = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+
+    def on_copy(*_a):
+        b = dst.get_buffer()
+        clipboard.set_text(b.get_text(b.get_start_iter(), b.get_end_iter(), False), -1)
+        clipboard.store()
+        status.set_text(tr("Copied"))
+
+    def on_paste(*_a):
+        text = clipboard.wait_for_text()
+        if text:
+            st["manual"] = False
+            src.get_buffer().set_text(text)
+            translate_now()
+
+    def show():
+        st["hidden_since"] = None
+        win.show_all()
+        hint.set_visible(not get_text())
+        win.present()
+        src.grab_focus()
+        # text selected in another app: translate it straight away
+        primary = read_selection()
+        if primary and primary.strip() and len(primary) < 5000 and primary != st.get("last_primary"):
+            st["last_primary"] = primary
+            st["manual"] = False
+            src.get_buffer().set_text(primary.strip())
+            translate_now()
+
+    def hide(*_a):
+        win.hide()
+        st["hidden_since"] = time.monotonic()
+        return True
+
+    def toggle():
+        hide() if win.get_visible() else show()
+        return GLib.SOURCE_CONTINUE
+
+    def idle_check():
+        if st["hidden_since"] and time.monotonic() - st["hidden_since"] > IDLE_QUIT:
+            Gtk.main_quit()
+        return True
+
+    src.get_buffer().connect("changed", later)
+    swap.connect("clicked", on_swap)
+    copy.connect("clicked", on_copy)
+    paste.connect("clicked", on_paste)
+    close.connect("clicked", hide)
+    win.connect("delete-event", hide)
+    win.connect("key-press-event", lambda _w, e: hide() if e.keyval == Gdk.KEY_Escape else False)
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, toggle)
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: Gtk.main_quit() or False)
+    GLib.timeout_add_seconds(30, idle_check)
+    show_langs()
+    if not Engine.available():
+        src.set_sensitive(False)
+        status.set_text(tr("Quick Translate is not installed. Install it from the Kiwi Store (Plugins)."))
+        status.set_line_wrap(True)
+    else:
+        # start loading the usual direction while the user reads or types
+        threading.Thread(target=lambda: engine.load("en-fr" if not FR else "fr-en"), daemon=True).start()
+    show()
+    Gtk.main()
+
+
+def running_pid():
+    try:
+        with open(PIDFILE) as f:
+            pid = int(f.read())
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            return pid if b"kiwi-translate" in f.read() else None
+    except (OSError, ValueError):
+        return None
+
+
+def main(argv):
+    if "--text" in argv:
+        i = argv.index("--text")
+        text = argv[i + 1] if i + 1 < len(argv) else sys.stdin.read()
+        source = detect(text)
+        if "--to" in argv:
+            target = argv[argv.index("--to") + 1]
+            source = "en" if target == "fr" else "fr"
+        print(Engine().translate(text, source, "en" if source == "fr" else "fr"))
+        return 0
+    pid = running_pid()
+    if "--quit" in argv:
+        if pid:
+            os.kill(pid, signal.SIGTERM)
+        return 0
+    if pid:
+        os.kill(pid, signal.SIGUSR1)
+        return 0
+    with open(PIDFILE, "w") as f:
+        f.write(str(os.getpid()))
+    try:
+        run_panel()
+    finally:
+        try:
+            os.remove(PIDFILE)
+        except OSError:
+            pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

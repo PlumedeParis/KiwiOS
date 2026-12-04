@@ -1,0 +1,16 @@
+{
+ "id": "speedtest",
+ "name": "Speed Test",
+ "name_fr": "Test de débit",
+ "description": "Measure your internet speed (download, upload and ping) from a button in the top bar. Uses Cloudflare's speed test servers.",
+ "description_fr": "Mesurez votre débit internet (téléchargement, envoi et ping) depuis un bouton de la barre du haut. Utilise les serveurs de test de Cloudflare.",
+ "version": "1.0",
+ "author": "Kiwi OS",
+ "bar": {
+  "icon": "gauge",
+  "tooltip": "Test your internet speed",
+  "tooltip_fr": "Tester votre débit internet",
+  "status": "./kiwi-speedtest status",
+  "click": "./kiwi-speedtest"
+ }
+}

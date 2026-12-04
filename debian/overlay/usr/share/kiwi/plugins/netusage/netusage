@@ -1,0 +1,48 @@
+#!/bin/sh
+# SPDX-License-Identifier: MIT
+# Kiwi OS Network Usage plugin: prints the download and upload speed every
+# 2 seconds, as JSON lines for the top bar ("stream" plugin). It only reads
+# /proc/net/dev: no network access, nothing saved.
+case "$LANG" in fr*) FR=1 ;; *) FR= ;; esac
+prev=
+while :; do
+	now=$(awk -F'[: ]+' 'NR > 2 {
+		i = ($1 == "") ? 2 : 1; name = $i
+		if (name == "lo" || name ~ /^(veth|docker|br-|virbr|vnet)/) next
+		rx += $(i + 1); tx += $(i + 9)
+	} END { printf "%.0f %.0f\n", rx, tx }' /proc/net/dev)
+	t=$(date +%s.%N)
+	if [ -n "$prev" ]; then
+		echo "$prev $now $t" | awk -v fr="$FR" '
+		function speed(b,   u, i, s, n) {
+			split("B K M G", u, " "); i = 1
+			if (fr) u[1] = "o"
+			while (b >= 1000 && i < 4) { b /= 1000; i++ }
+			s = (i == 1) ? sprintf("%d %s", b, u[i]) : (b < 10 ? sprintf("%.1f %s", b, u[i]) : sprintf("%d %s", b, u[i]))
+			if (fr) gsub(/\./, ",", s)
+			# same width whatever the number, so the top bar does not jiggle (U+2007 figure space)
+			for (n = 5 - length(s); n > 0; n--) s = "\342\200\207" s
+			return s
+		}
+		function total(b,   u, i, s) {
+			split("B KB MB GB TB", u, " "); i = 1
+			if (fr) split("o Ko Mo Go To", u, " ")
+			while (b >= 1000 && i < 5) { b /= 1000; i++ }
+			s = sprintf(i == 1 ? "%d %s" : "%.1f %s", b, u[i])
+			if (fr) gsub(/\./, ",", s)
+			return s
+		}
+		{
+			dt = $6 - $3; if (dt <= 0) dt = 1
+			down = ($4 - $1) / dt; up = ($5 - $2) / dt
+			if (down < 0) down = 0; if (up < 0) up = 0
+			text = sprintf("↓ %s  ↑ %s", speed(down), speed(up))
+			if (fr) tip = sprintf("Téléchargement : %s/s\\nEnvoi : %s/s\\nDepuis le démarrage : %s reçus, %s envoyés", total(down), total(up), total($4), total($5))
+			else tip = sprintf("Download: %s/s\\nUpload: %s/s\\nSince start-up: %s received, %s sent", total(down), total(up), total($4), total($5))
+			printf "{\"text\": \"%s\", \"tooltip\": \"%s\"}\n", text, tip
+			fflush()
+		}' || exit 0
+	fi
+	prev="$now $t"
+	sleep 2
+done

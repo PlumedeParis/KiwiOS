@@ -207,6 +207,17 @@ off (`chat_template_kwargs`). Tools that only read (`find_files`,
 card first. The Screen Recorder runs `wf-recorder` (plus `slurp` for an
 area) and refreshes its button every second with `kiwi-plugins refresh`.
 
+A `"stream": true` button runs `kiwi-plugins stream ID` as a continuous
+waybar `exec` (no interval, `restart-interval` 10): it starts the plugin's
+status command once and passes each line on with the `kiwi-plugin` class
+(Network Usage reads `/proc/net/dev` every 2 seconds this way). Downloads
+marked `"unpack": "zip"` (a Python wheel, an Argos model) are unpacked
+with `strip` leading folders and `keep` globs; the Store sends the
+User-Agent `KiwiOS-Store/<version>`. Quick Translate imports CTranslate2
+from `/var/lib/kiwi/plugins/translate/engine` and reads the selection with
+`wl-paste --primary` (data-control protocol: works before the panel has
+keyboard focus).
+
 ### Windows programs (2.3)
 
 `kiwi-windows-app` is the handler for `.exe`, `.msi`, `.lnk` and `.bat` files

@@ -1,0 +1,16 @@
+{
+ "id": "translate",
+ "name": "Quick Translate",
+ "name_fr": "Traduction rapide",
+ "description": "Translate between English and French without internet. Select text anywhere and click the button, or type in the panel.",
+ "description_fr": "Traduisez entre l’anglais et le français sans internet. Sélectionnez du texte n’importe où et cliquez sur le bouton, ou écrivez dans le panneau.",
+ "version": "1.0",
+ "author": "Kiwi OS",
+ "stop": "./kiwi-translate --quit",
+ "bar": {
+  "icon": "languages",
+  "tooltip": "Translate (select text first to translate it)",
+  "tooltip_fr": "Traduire (sélectionnez d’abord du texte pour le traduire)",
+  "click": "./kiwi-translate --toggle"
+ }
+}

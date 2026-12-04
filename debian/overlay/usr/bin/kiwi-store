@@ -82,7 +82,7 @@ T = {
     "The disk is full. Free some space (remove apps or empty the Trash) and try again.":
         "Le disque est plein. Libérez de l’espace (supprimez des applications ou videz la Corbeille) "
         "et réessayez.",
-    "Plugins": "Modules", "Cancel": "Annuler",
+    "Plugins": "Modules", "Cancel": "Annuler", "Under 1 MB": "Moins de 1 Mo",
     "Plugins add a button to the top bar. Nothing is installed until you choose it, and removing a "
     "plugin gives all its space back.":
         "Les modules ajoutent un bouton dans la barre du haut. Rien n’est installé tant que vous ne le "
@@ -372,7 +372,8 @@ class PluginCard(Gtk.Box):
                 meta += "  ·  " + t("Current: {choice}", choice=(c["fr"] if is_french() else c["en"])
                                     + f" ({c.get('model', '')})")
         else:
-            meta = t("From Kiwi OS") + "  ·  " + size_text(self.plugin.get("size", 0))
+            size = self.plugin.get("size", 0)
+            meta = t("From Kiwi OS") + "  ·  " + (size_text(size) if size >= 1 else t("Under 1 MB"))
         self.meta.set_text(meta)
         admin = self.store.admin
         self.install_btn.set_visible(not self.busy and not self.installed)

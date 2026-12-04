@@ -401,7 +401,7 @@ def css(dark, accent):
     return f"""
     window {{ background: transparent; }}
     .ai-panel {{ background: {panel}; border-radius: 16px; border: 1px solid {line};
-                 box-shadow: 0 10px 34px rgba(0,0,0,0.35); }}
+                 box-shadow: 0 3px 9px rgba(0,0,0,0.30); }}
     .ai-title {{ color: {fg}; font-weight: 700; font-size: 15px; }}
     .ai-sub {{ color: {dim}; font-size: 11px; }}
     .ai-msg {{ color: {fg}; font-size: 13.5px; }}
@@ -732,7 +732,7 @@ class Panel(Gtk.Window):
 
     def toggle(self):
         self.hide_panel() if self.get_visible() else self.show_panel()
-        return False
+        return True          # keep the signal handler for the next click
 
     def idle_check(self):
         if self.hidden_since and not self.busy and time.monotonic() - self.hidden_since > IDLE_QUIT:

@@ -1,0 +1,17 @@
+{
+ "id": "netusage",
+ "name": "Network Usage",
+ "name_fr": "Utilisation du réseau",
+ "description": "Shows your download and upload speed live in the top bar.",
+ "description_fr": "Affiche en direct votre vitesse de téléchargement et d’envoi dans la barre du haut.",
+ "version": "1.0",
+ "author": "Kiwi OS",
+ "bar": {
+  "icon": "arrow-down-up",
+  "tooltip": "Network usage",
+  "tooltip_fr": "Utilisation du réseau",
+  "status": "./netusage",
+  "stream": true,
+  "click": "kiwi-monitor"
+ }
+}

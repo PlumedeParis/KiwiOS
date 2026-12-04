@@ -15,6 +15,7 @@ you, in the plugin's folder, with KIWI_PLUGIN_ID, KIWI_PLUGIN_DIR, KIWI_PLUGIN_D
   kiwi-plugins list                 installed plugins (JSON)
   kiwi-plugins bar                  write the top bar's plugin buttons and reload the bar
   kiwi-plugins status ID            the button's text (run by the top bar)
+  kiwi-plugins stream ID            the same, for "stream" plugins: one line per update
   kiwi-plugins run ID ACTION        click, right_click, scroll_up, scroll_down
   kiwi-plugins refresh ID           ask the top bar to read the button's status again
   kiwi-plugins start                run the plugins' "start" commands (at login)
@@ -188,6 +189,36 @@ def status(pid):
     print(json.dumps(out, ensure_ascii=False))
 
 
+def stream(pid):
+    """Run a "stream" plugin's status command and pass each line on to the top bar."""
+    hit = find(pid)
+    if not hit:
+        return
+    meta, folder, _official = hit
+    bar = meta.get("bar") or {}
+    proc = subprocess.Popen(bar.get("status", "true"), shell=True, cwd=folder, env=plugin_env(meta, folder),
+                            stdout=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True)
+    default = {"text": button_text(bar), "tooltip": local(bar, "tooltip") or local(meta, "name")}
+    try:
+        for line in proc.stdout:
+            out = dict(default, **{"class": []})
+            line = line.strip()
+            try:
+                got = json.loads(line)
+                if isinstance(got, dict):
+                    out.update({k: got[k] for k in ("text", "tooltip", "class") if k in got})
+            except ValueError:
+                if line:
+                    out["text"] = line[:40]
+            classes = out["class"] if isinstance(out["class"], list) else [str(out["class"])]
+            out["class"] = ["kiwi-plugin"] + [c for c in classes if c]
+            print(json.dumps(out, ensure_ascii=False), flush=True)
+    except (BrokenPipeError, KeyboardInterrupt):
+        pass                                  # the top bar went away (reload or logout)
+    finally:
+        proc.terminate()
+
+
 def write_bar():
     """The top bar's plugin group (waybar include file), then reload the bar."""
     icons = glyphs()
@@ -200,7 +231,11 @@ def write_bar():
         sig = FIRST_SIGNAL + len(modules)
         signals[meta["id"]] = sig
         mod = {"return-type": "json", "interval": "once", "signal": sig, "format": "{}"}
-        if bar.get("status"):
+        if bar.get("status") and bar.get("stream"):
+            # runs all the time and prints a line per update (e.g. a live network speed)
+            mod = {"return-type": "json", "format": "{}", "restart-interval": 10,
+                   "exec": "kiwi-plugins stream " + meta["id"]}
+        elif bar.get("status"):
             mod["exec"] = "kiwi-plugins status " + meta["id"]
         else:   # nothing to run: the bar prints the button directly
             text = json.dumps({"text": button_text(bar, icons), "class": ["kiwi-plugin"],
@@ -377,6 +412,8 @@ def main(argv):
         write_bar()
     elif cmd == "status" and len(args) == 1:
         status(args[0])
+    elif cmd == "stream" and len(args) == 1:
+        stream(args[0])
     elif cmd == "run" and len(args) == 2:
         run(*args)
     elif cmd == "refresh" and len(args) == 1:

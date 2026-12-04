@@ -436,7 +436,8 @@ PANEL_GLYPHS = ["layout-grid", "wifi", "wifi-off", "ethernet-port", "unplug", "v
                 # for plugins' top-bar buttons ("icon" in plugin.json); append only, never reorder
                 "sparkles", "bot", "circle-dot", "square", "video", "puzzle", "cloud", "clipboard",
                 "music", "timer", "star", "heart", "zap", "terminal", "globe", "calendar",
-                "message-circle", "bookmark", "camera", "sun", "moon", "mic", "cpu", "coffee"]
+                "message-circle", "bookmark", "camera", "sun", "moon", "mic", "cpu", "coffee",
+                "gauge", "arrow-down-up", "languages"]
 
 
 def lucide():

@@ -22,6 +22,7 @@ import json
 import shutil
 import tarfile
 import urllib.request
+import zipfile
 import os
 import re
 import subprocess
@@ -77,6 +78,9 @@ def apt_lists_fresh(max_age=6 * 3600):
     return time.time() - newest < max_age
 
 
+APT_STATE = {"updated": False, "fetch_failed": ""}
+
+
 def apt_update(force=False, start=0, end=0):
     if not force and apt_lists_fresh():
         return
@@ -86,10 +90,33 @@ def apt_update(force=False, start=0, end=0):
                        env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
     if r.returncode != 0:
         fail("network: " + (r.stderr.strip().splitlines() or ["apt-get update failed"])[-1])
+    # apt-get update exits 0 even when a server could not be reached (offline, for example)
+    failed = [l for l in r.stderr.splitlines() if "Failed to fetch" in l or "index files failed" in l]
+    APT_STATE["updated"] = True
+    APT_STATE["fetch_failed"] = failed[0] if failed else ""
     say("PROGRESS", end)
 
 
-def apt_run(args, start, end):
+def apt_install(args, start, end):
+    """apt-get install; a package apt cannot find means old package lists or no network."""
+    try:
+        apt_run(["install", *args], start, end, missing_ok=True)
+    except PackageNotFound as e:
+        if APT_STATE["fetch_failed"]:
+            fail("network: " + APT_STATE["fetch_failed"])
+        if APT_STATE["updated"]:
+            fail(str(e))
+        apt_update(force=True, start=start, end=start)     # lists were old: refresh and try once more
+        if APT_STATE["fetch_failed"]:
+            fail("network: " + APT_STATE["fetch_failed"])
+        apt_run(["install", *args], start, end)
+
+
+class PackageNotFound(Exception):
+    pass
+
+
+def apt_run(args, start, end, missing_ok=False):
     """apt-get with machine-readable progress on a separate pipe, scaled to start..end."""
     read_fd, write_fd = os.pipe()
     proc = subprocess.Popen(["apt-get", *APT_OPTS, "-o", f"APT::Status-Fd={write_fd}", *args],
@@ -120,6 +147,8 @@ def apt_run(args, start, end):
     err = proc.stderr.read()
     if proc.wait() != 0:
         lines = [l for l in err.strip().splitlines() if l.startswith("E:")] or err.strip().splitlines()
+        if missing_ok and any("Unable to locate package" in l for l in lines):
+            raise PackageNotFound(lines[-1])
         fail(lines[-1] if lines else "apt-get failed")
 
 
@@ -160,6 +189,14 @@ def safe_join(base, rel):
     return path
 
 
+def kiwi_version():
+    try:
+        with open("/etc/kiwi/version") as f:
+            return f.read().strip() or "2"
+    except OSError:
+        return "2"
+
+
 def fetch(item, path, start, end):
     """Download item["url"] to path, checking its SHA-256; progress from start to end."""
     marker = path + ".sha256"
@@ -174,7 +211,9 @@ def fetch(item, path, start, end):
     digest = hashlib.sha256()
     say("STATUS", "download")
     try:
-        with urllib.request.urlopen(item["url"], timeout=60) as r, open(part, "wb") as out:
+        # some download servers refuse Python's default User-Agent
+        req = urllib.request.Request(item["url"], headers={"User-Agent": "KiwiOS-Store/" + kiwi_version()})
+        with urllib.request.urlopen(req, timeout=60) as r, open(part, "wb") as out:
             total = int(r.headers.get("Content-Length") or item.get("bytes") or 0)
             done, last = 0, -1
             while True:
@@ -203,8 +242,40 @@ def fetch(item, path, start, end):
         f.write(item["sha256"] + "\n")
 
 
+def unpack_zip(archive, folder, item):
+    """Unpack a .zip (a Python wheel, a translation model...). "strip": how many leading folders to
+    drop; "keep": globs for the paths to keep (after stripping), e.g. "model/*"."""
+    tmp = folder + ".new"
+    shutil.rmtree(tmp, ignore_errors=True)
+    os.makedirs(tmp)
+    keep = item.get("keep") or ["*"]
+    strip = int(item.get("strip", 0))
+    with zipfile.ZipFile(archive) as z:
+        for info in z.infolist():
+            parts = info.filename.split("/")
+            if info.is_dir() or info.filename.startswith("/") or ".." in parts \
+                    or (info.external_attr >> 16) & 0o170000 == 0o120000:
+                continue
+            rel = "/".join(parts[strip:])
+            if not rel or not any(fnmatch.fnmatch(rel, k) for k in keep):
+                continue
+            dest = safe_join(tmp, rel)
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            with z.open(info) as src, open(dest, "wb") as out:
+                shutil.copyfileobj(src, out, 1 << 20)
+            os.chmod(dest, 0o644)
+    for root, dirs, _files in os.walk(tmp):
+        for d in dirs:
+            os.chmod(os.path.join(root, d), 0o755)
+    os.chmod(tmp, 0o755)
+    shutil.rmtree(folder, ignore_errors=True)
+    os.replace(tmp, folder)
+
+
 def unpack(archive, folder, item):
     """Unpack a .tar.gz, dropping its top folder and keeping only the files in item["keep"]."""
+    if item.get("unpack") == "zip":
+        return unpack_zip(archive, folder, item)
     tmp = folder + ".new"
     shutil.rmtree(tmp, ignore_errors=True)
     os.makedirs(tmp)
@@ -256,7 +327,7 @@ def install_plugin(plugin, choice):
         missing = [p for p in packages if p not in present]
         if missing:
             apt_update(start=0, end=5)
-            apt_run(["install", "--no-install-recommends", *missing], 5, 20)
+            apt_install(["--no-install-recommends", *missing], 5, 20)
             added += missing
     items = plugin_downloads(plugin, choice)
     total = sum(i.get("bytes", 1) for i in items) or 1
@@ -266,7 +337,8 @@ def install_plugin(plugin, choice):
         share = 79 * item.get("bytes", 1) / total
         target = safe_join(state, item["to"])
         if item.get("unpack"):
-            archive = safe_join(state, ".downloads/" + os.path.basename(item["to"]) + ".tar.gz")
+            archive = safe_join(state, ".downloads/" + os.path.basename(item["to"])
+                                + (".zip" if item["unpack"] == "zip" else ".tar.gz"))
             try:
                 with open(archive + ".sha256") as f:
                     done = f.read().strip() == item["sha256"] and os.path.isdir(target)
@@ -323,7 +395,7 @@ def install(app):
         apt_update(start=0, end=10)
         # "no_recommends": leave out optional extras that would make the app much bigger
         extra = ["--no-install-recommends"] if app.get("no_recommends") else []
-        apt_run(["install", *extra, *app["packages"]], 10, 100)
+        apt_install([*extra, *app["packages"]], 10, 100)
     else:
         say("STATUS", "download")
         say("PROGRESS", 0)

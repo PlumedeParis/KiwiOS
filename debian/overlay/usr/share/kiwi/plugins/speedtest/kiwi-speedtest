@@ -1,0 +1,424 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Kiwi OS Speed Test plugin.
+
+    kiwi-speedtest          show the panel (or close it if it is open)
+    kiwi-speedtest status   the top-bar button's tooltip (last result)
+
+The test talks to Cloudflare's public speed test servers (speed.cloudflare.com):
+ping, then download and upload for about 8 seconds each over 4 connections.
+To spare limited data plans it stops early after 200 MB down and 50 MB up.
+The last result is kept in the plugin's data folder.
+"""
+import http.client
+import json
+import os
+import signal
+import statistics
+import sys
+import threading
+import time
+
+HOST = "speed.cloudflare.com"
+DATA = os.environ.get("KIWI_PLUGIN_DATA") or os.path.expanduser("~/.local/share/kiwi/plugin-data/speedtest")
+LAST = os.path.join(DATA, "last.json")
+PIDFILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "kiwi-speedtest.pid")
+FR = os.environ.get("LANG", "").startswith("fr")
+SECONDS = 8
+STREAMS = 4
+DOWN_CAP = 200_000_000
+UP_CAP = 50_000_000
+HEADERS = {"User-Agent": "KiwiOS-SpeedTest/1.0"}
+
+T = {
+    "Speed Test": "Test de débit", "Download": "Téléchargement", "Upload": "Envoi", "Ping": "Ping",
+    "Start": "Démarrer", "Test Again": "Recommencer", "Stop": "Arrêter",
+    "Measuring ping…": "Mesure du ping…", "Testing download…": "Test du téléchargement…",
+    "Testing upload…": "Test de l’envoi…",
+    "No internet connection, or the test server cannot be reached.":
+        "Pas de connexion internet, ou le serveur de test est injoignable.",
+    "Test your internet speed": "Tester votre débit internet",
+    "Last test ({when}): ↓ {down} Mb/s  ↑ {up} Mb/s  ·  {ping} ms":
+        "Dernier test ({when}) : ↓ {down} Mb/s  ↑ {up} Mb/s  ·  {ping} ms",
+    "Last test: {when}": "Dernier test : {when}",
+    "Uses Cloudflare’s speed test servers. A test uses up to 250 MB of data.":
+        "Utilise les serveurs de test de Cloudflare. Un test consomme jusqu’à 250 Mo de données.",
+    "Great: 4K video, big downloads and video calls for the whole family.":
+        "Excellent : vidéo 4K, gros téléchargements et appels vidéo pour toute la famille.",
+    "Good: HD video and video calls work well.": "Bon : la vidéo HD et les appels vidéo fonctionnent bien.",
+    "OK: web, music and standard video. HD video may pause.":
+        "Correct : web, musique et vidéo standard. La vidéo HD peut s’interrompre.",
+    "Slow: web pages and music, but video will be difficult.":
+        "Lent : pages web et musique, mais la vidéo sera difficile.",
+    "Mb/s = megabits per second, the unit internet providers use.":
+        "Mb/s = mégabits par seconde, l’unité utilisée par les fournisseurs d’accès.",
+}
+
+
+def tr(s, **kw):
+    s = T.get(s, s) if FR else s
+    return s.format(**kw) if kw else s
+
+
+def num(x):
+    s = f"{x:.1f}" if x < 10 else f"{x:.0f}"
+    return s.replace(".", ",") if FR else s
+
+
+def load_last():
+    try:
+        with open(LAST) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
+def when(ts):
+    return time.strftime("%d/%m %H:%M" if FR else "%b %d, %H:%M", time.localtime(ts))
+
+
+def status():
+    last = load_last()
+    if last:
+        tip = tr("Last test ({when}): ↓ {down} Mb/s  ↑ {up} Mb/s  ·  {ping} ms", when=when(last["time"]),
+                 down=num(last["down"]), up=num(last["up"]), ping=num(last["ping"]))
+    else:
+        tip = tr("Test your internet speed")
+    print(json.dumps({"tooltip": tip}, ensure_ascii=False))
+
+
+def verdict(down):
+    if down >= 100:
+        return tr("Great: 4K video, big downloads and video calls for the whole family.")
+    if down >= 25:
+        return tr("Good: HD video and video calls work well.")
+    if down >= 8:
+        return tr("OK: web, music and standard video. HD video may pause.")
+    return tr("Slow: web pages and music, but video will be difficult.")
+
+
+# ------------------------------------------------------------------ measuring
+class Test:
+    def __init__(self, report):
+        self.report = report            # report(stage, value or None) from the test thread
+        self.stopped = False
+
+    def conn(self):
+        return http.client.HTTPSConnection(HOST, timeout=15)
+
+    def ping(self):
+        c = self.conn()
+        times = []
+        for i in range(9):
+            t = time.monotonic()
+            c.request("GET", "/__down?bytes=0", headers=HEADERS)
+            r = c.getresponse()
+            r.read()
+            dt = (time.monotonic() - t) * 1000
+            # the server says how long it worked on the request: leave that out
+            server = 0.0
+            for part in (r.getheader("Server-Timing") or "").split(","):
+                if part.strip().startswith("cfSpeedWorker") and "dur=" in part:
+                    try:
+                        server = float(part.split("dur=")[1].split(";")[0])
+                    except ValueError:
+                        pass
+            if i:                       # the first one also opens the connection
+                times.append(max(1.0, dt - server))
+        c.close()
+        return statistics.median(times)
+
+    def run_streams(self, work, cap):
+        """Run work(conn, add) on STREAMS connections for SECONDS; returns Mb/s."""
+        lock = threading.Lock()
+        state = {"bytes": 0}
+        start = time.monotonic()
+        deadline = start + SECONDS
+
+        def add(n):
+            with lock:
+                state["bytes"] += n
+
+        def done():
+            return self.stopped or time.monotonic() > deadline or state["bytes"] > cap
+
+        def worker():
+            try:
+                c = self.conn()
+                while not done():
+                    work(c, add, done)
+                c.close()
+            except (OSError, http.client.HTTPException):
+                pass
+
+        threads = [threading.Thread(target=worker, daemon=True) for _ in range(STREAMS)]
+        for th in threads:
+            th.start()
+        # the first second is the connections speeding up: measure after it
+        base_t, base_b = None, 0
+        while any(th.is_alive() for th in threads):
+            time.sleep(0.25)
+            now = time.monotonic()
+            if base_t is None and now - start >= 1:
+                base_t, base_b = now, state["bytes"]
+            if base_t and now > base_t:
+                self.speed = (state["bytes"] - base_b) * 8 / (now - base_t) / 1e6
+                self.report("live", self.speed)
+        if base_t is None or time.monotonic() - base_t < 0.5:
+            el = max(0.1, time.monotonic() - start)
+            self.speed = state["bytes"] * 8 / el / 1e6
+        if state["bytes"] == 0:
+            raise OSError("nothing transferred")
+        return self.speed
+
+    def download(self):
+        def work(c, add, done):
+            c.request("GET", "/__down?bytes=25000000", headers=HEADERS)
+            r = c.getresponse()
+            while not done():
+                chunk = r.read(65536)
+                if not chunk:
+                    break
+                add(len(chunk))
+            if done():
+                c.close()           # drop the rest of the response
+            else:
+                r.read()
+        self.speed = 0
+        return self.run_streams(work, DOWN_CAP)
+
+    def upload(self):
+        body = os.urandom(1_000_000)
+
+        def work(c, add, done):
+            c.request("POST", "/__up", body=body,
+                      headers=dict(HEADERS, **{"Content-Type": "application/octet-stream"}))
+            c.getresponse().read()
+            add(len(body))
+        self.speed = 0
+        return self.run_streams(work, UP_CAP)
+
+    def run(self):
+        try:
+            self.report("ping", None)
+            ping = self.ping()
+            self.report("ping-done", ping)
+            self.report("down", None)
+            down = self.download()
+            self.report("down-done", down)
+            if self.stopped:
+                return self.report("stopped", None)
+            self.report("up", None)
+            up = self.upload()
+            self.report("up-done", up)
+            if self.stopped:
+                return self.report("stopped", None)
+            result = {"time": time.time(), "down": down, "up": up, "ping": ping}
+            os.makedirs(DATA, exist_ok=True)
+            with open(LAST, "w") as f:
+                json.dump(result, f)
+            self.report("finished", result)
+        except (OSError, http.client.HTTPException, statistics.StatisticsError):
+            self.report("error", None)
+
+
+# ------------------------------------------------------------------------ UI
+def panel():
+    import gi
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    gi.require_version("GtkLayerShell", "0.1")
+    from gi.repository import Gdk, GLib, Gtk, GtkLayerShell
+
+    css = Gtk.CssProvider()
+    css.load_from_data(b"""
+    window { background: transparent; }
+    .st-card { background-color: alpha(@theme_bg_color, 0.98); border-radius: 16px;
+               border: 1px solid alpha(@theme_fg_color, 0.10); box-shadow: 0 3px 9px rgba(0,0,0,0.30); }
+    .st-title { font-weight: 700; font-size: 15px; }
+    .st-value { font-size: 30px; font-weight: 700; }
+    .st-unit { font-size: 12px; opacity: 0.6; }
+    .st-label { font-size: 12px; opacity: 0.7; }
+    .st-small { font-size: 11px; opacity: 0.6; }
+    .st-active { color: @theme_selected_bg_color; }
+    .st-verdict { font-size: 13px; }
+    """)
+    Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+    win = Gtk.Window()
+    visual = win.get_screen().get_rgba_visual()
+    if visual:
+        win.set_visual(visual)
+    win.set_app_paintable(True)
+    GtkLayerShell.init_for_window(win)
+    GtkLayerShell.set_namespace(win, "kiwi-speedtest")
+    GtkLayerShell.set_layer(win, GtkLayerShell.Layer.TOP)
+    GtkLayerShell.set_anchor(win, GtkLayerShell.Edge.TOP, True)
+    GtkLayerShell.set_anchor(win, GtkLayerShell.Edge.RIGHT, True)
+    GtkLayerShell.set_margin(win, GtkLayerShell.Edge.TOP, 2)
+    GtkLayerShell.set_margin(win, GtkLayerShell.Edge.RIGHT, 4)
+    GtkLayerShell.set_keyboard_mode(win, GtkLayerShell.KeyboardMode.ON_DEMAND)
+
+    outer = Gtk.Box(margin=10)
+    card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+    card.get_style_context().add_class("st-card")
+    inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=18)
+    inner.set_size_request(340, -1)
+    card.add(inner)
+    outer.add(card)
+    win.add(outer)
+
+    head = Gtk.Box()
+    title = Gtk.Label(label=tr("Speed Test"), xalign=0)
+    title.get_style_context().add_class("st-title")
+    head.pack_start(title, True, True, 0)
+    close = Gtk.Button.new_from_icon_name("window-close-symbolic", Gtk.IconSize.MENU)
+    close.set_relief(Gtk.ReliefStyle.NONE)
+    head.pack_end(close, False, False, 0)
+    inner.add(head)
+
+    grid = Gtk.Grid(column_spacing=18, column_homogeneous=True)
+    values = {}
+    for col, (key, label, unit) in enumerate((("down", tr("Download"), "Mb/s"), ("up", tr("Upload"), "Mb/s"),
+                                              ("ping", tr("Ping"), "ms"))):
+        lab = Gtk.Label(label=label, xalign=0)
+        lab.get_style_context().add_class("st-label")
+        val = Gtk.Label(label="–", xalign=0)
+        val.get_style_context().add_class("st-value")
+        u = Gtk.Label(label=unit, xalign=0)
+        u.get_style_context().add_class("st-unit")
+        grid.attach(lab, col, 0, 1, 1)
+        grid.attach(val, col, 1, 1, 1)
+        grid.attach(u, col, 2, 1, 1)
+        values[key] = val
+    inner.add(grid)
+
+    bar = Gtk.ProgressBar(no_show_all=True)
+    inner.add(bar)
+    info = Gtk.Label(xalign=0, wrap=True, max_width_chars=40)
+    info.get_style_context().add_class("st-verdict")
+    inner.add(info)
+    button = Gtk.Button(label=tr("Start"), halign=Gtk.Align.END)
+    button.get_style_context().add_class("suggested-action")
+    inner.add(button)
+    note = Gtk.Label(label=tr("Uses Cloudflare’s speed test servers. A test uses up to 250 MB of data.") + "\n"
+                     + tr("Mb/s = megabits per second, the unit internet providers use."),
+                     xalign=0, wrap=True, max_width_chars=48)
+    note.get_style_context().add_class("st-small")
+    inner.add(note)
+
+    state = {"test": None, "stage_start": 0}
+
+    def show_result(r, fresh):
+        values["down"].set_text(num(r["down"]))
+        values["up"].set_text(num(r["up"]))
+        values["ping"].set_text(num(r["ping"]))
+        text = verdict(r["down"])
+        if not fresh:
+            text = tr("Last test: {when}", when=when(r["time"])) + "\n" + text
+        info.set_text(text)
+
+    def highlight(key):
+        for k, v in values.items():
+            (v.get_style_context().add_class if k == key else v.get_style_context().remove_class)("st-active")
+
+    def tick():
+        if not state["test"]:
+            return False
+        frac = min(1.0, (time.monotonic() - state["stage_start"]) / SECONDS)
+        bar.set_fraction(frac)
+        return True
+
+    def on_report(stage, value):
+        if stage == "ping":
+            info.set_text(tr("Measuring ping…"))
+            highlight("ping")
+            bar.show()
+            bar.pulse()
+        elif stage == "ping-done":
+            values["ping"].set_text(num(value))
+        elif stage in ("down", "up"):
+            info.set_text(tr("Testing download…") if stage == "down" else tr("Testing upload…"))
+            highlight(stage)
+            state["live"] = stage
+            state["stage_start"] = time.monotonic()
+            bar.set_fraction(0)
+            GLib.timeout_add(100, tick)
+        elif stage == "live":
+            values[state["live"]].set_text(num(value))
+        elif stage in ("down-done", "up-done"):
+            values[stage[:-5]].set_text(num(value))
+        else:
+            state["test"] = None
+            bar.hide()
+            highlight(None)
+            button.set_label(tr("Test Again") if stage == "finished" else tr("Start"))
+            if stage == "finished":
+                show_result(value, True)
+                os.system("kiwi-plugins refresh speedtest >/dev/null 2>&1 &")
+            elif stage == "error":
+                info.set_text(tr("No internet connection, or the test server cannot be reached."))
+            else:
+                info.set_text("")
+        return False
+
+    def report(stage, value):
+        GLib.idle_add(on_report, stage, value)
+
+    def start(*_a):
+        if state["test"]:
+            state["test"].stopped = True
+            return
+        for v in values.values():
+            v.set_text("–")
+        button.set_label(tr("Stop"))
+        test = state["test"] = Test(report)
+        threading.Thread(target=test.run, daemon=True).start()
+
+    def quit_(*_a):
+        if state["test"]:
+            state["test"].stopped = True
+        Gtk.main_quit()
+
+    button.connect("clicked", start)
+    close.connect("clicked", quit_)
+    win.connect("key-press-event", lambda _w, e: quit_() if e.keyval == Gdk.KEY_Escape else None)
+    win.connect("destroy", quit_)
+    last = load_last()
+    if last:
+        show_result(last, False)
+        button.set_label(tr("Test Again"))
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, lambda: quit_() or False)
+    win.show_all()
+    button.grab_focus()
+    Gtk.main()
+
+
+def main(argv):
+    if argv[:1] == ["status"]:
+        status()
+        return 0
+    # a second click on the button closes the open panel
+    try:
+        with open(PIDFILE) as f:
+            pid = int(f.read())
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            if b"kiwi-speedtest" in f.read():
+                os.kill(pid, signal.SIGUSR1)
+                return 0
+    except (OSError, ValueError):
+        pass
+    with open(PIDFILE, "w") as f:
+        f.write(str(os.getpid()))
+    try:
+        panel()
+    finally:
+        try:
+            os.remove(PIDFILE)
+        except OSError:
+            pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
