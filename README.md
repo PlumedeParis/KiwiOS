@@ -33,7 +33,7 @@ Kiwi OS comes in two editions:
   from the Kiwi menu (top left) or the login screen.
 - **Firefox** with DuckDuckGo, uBlock Origin, strict tracking protection, no
   telemetry or sponsored content, and Private windows.
-- **Kiwi Store.** 68 hand-picked apps and games in 8 categories, with
+- **Kiwi Store.** 69 hand-picked apps and games (including Windows App Support) in 8 categories, with
   category buttons and search. Apps: Discord, Signal, Telegram, Brave,
   Chromium, Zoom, Slack, Thunderbird, Spotify, VLC, OBS Studio, FreeTube,
   LibreOffice, ONLYOFFICE, Obsidian, GIMP, Krita, Blender, VS Code, Godot,
@@ -54,6 +54,16 @@ Kiwi OS comes in two editions:
   notifications; Dark and Light styles; colourful app icons and the new Flow
   wallpaper. Apps: Files (with Trash), Text Editor, Image Viewer, Calculator,
   System Monitor, Screenshot and Settings, in English and French.
+- **Desktop with widgets** (new in 2.3): files, folders and apps on the
+  desktop, a Trash that keeps deleted files until you empty it, and Clock,
+  Calendar, Notes and System Monitor widgets you can place anywhere.
+- **Four 4K wallpapers** (new in 2.3): Cosmic Cliffs (James Webb Space
+  Telescope), Milky Way (ESO), Aurora and Lagoon (seen from the ISS). Credits
+  in [CREDITS.md](CREDITS.md).
+- **Kiwi Tour** (new in 2.3): a one-minute guided tour at the first login.
+- **Windows programs** (new in 2.3): double-click an .exe or .msi file. Wine
+  is downloaded only the first time (about 130 MB); many apps and older games
+  work, not all.
 - **Light on resources**: no blur or GPU effects are required; the Dock and
   top bar sleep when nothing changes, and the desktop uses the GPU only when
   the virtual machine really has 3D acceleration.
@@ -70,7 +80,9 @@ for both BIOS and UEFI. When the installed system starts for the first time,
 `greetd` runs the first-start setup, which creates the account through a small
 root helper, then logs in. After that, `greetd` shows the Kiwi login screen.
 The Store installs apps through a root helper that only accepts apps from its
-catalogue (`apt` for Debian apps, `flatpak` for Flathub apps). Details in
+catalogue (`apt` for Debian apps, `flatpak` for Flathub apps). Windows
+programs run in Wine from Flathub (the 64-bit "wow64" build, which also runs
+32-bit programs without any 32-bit Linux libraries). Details in
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Kiwi OS Lite

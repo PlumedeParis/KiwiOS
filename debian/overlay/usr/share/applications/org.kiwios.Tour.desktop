@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Kiwi Tour
+Name[fr]=Visite de Kiwi
+Comment=A quick tour of Kiwi OS
+Comment[fr]=Une courte visite de Kiwi OS
+Exec=kiwi-tour
+Icon=kiwi-logo
+Categories=Utility;
+Keywords=tour;help;welcome;guide;
+Keywords[fr]=visite;aide;bienvenue;guide;
+StartupNotify=false

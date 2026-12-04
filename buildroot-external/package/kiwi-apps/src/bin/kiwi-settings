@@ -49,9 +49,37 @@ WALLPAPERS = [("slate", "Slate"), ("contour", "Contour"), ("grid", "Grid"),
               ("arcs", "Arcs"), ("dune", "Dune"), ("prism", "Prism")]
 if os.path.exists(f"{BACKGROUNDS}/flow-dark-1080p.jpg"):
     WALLPAPERS.insert(0, ("flow", "Flow"))
+# 4K photographs from space agencies (Kiwi OS 2 only, see /usr/share/backgrounds/kiwi/CREDITS)
+for _key, _label in reversed([("cliffs", "Cosmic Cliffs"), ("milkyway", "Milky Way"),
+                               ("aurora", "Aurora"), ("lagoon", "Lagoon")]):
+    if os.path.exists(f"{BACKGROUNDS}/{_key}-dark-1080p.jpg"):
+        WALLPAPERS.insert(1, (_key, _label))
 DOCK_CONFIG = os.path.join(CONFIG_DIR, "dock.json")
 DOCK_DEFAULTS = "/usr/share/kiwi/dock.json"
 HAS_DOCK = os.path.exists("/usr/bin/kiwi-dock")
+DESKTOP_CONFIG = os.path.join(CONFIG_DIR, "desktop.json")
+
+
+def desktop_settings():
+    try:
+        with open(DESKTOP_CONFIG) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def save_desktop_setting(key, value):
+    cfg = desktop_settings()
+    cfg[key] = value
+    os.makedirs(os.path.dirname(DESKTOP_CONFIG), exist_ok=True)
+    with open(DESKTOP_CONFIG + ".tmp", "w") as f:
+        json.dump(cfg, f, indent=1)
+    os.replace(DESKTOP_CONFIG + ".tmp", DESKTOP_CONFIG)
+    try:
+        with open(os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "kiwi-desktop.pid")) as f:
+            os.kill(int(f.read().strip()), signal.SIGUSR1)
+    except (OSError, ValueError):
+        pass
 
 
 def dock_settings():
@@ -245,7 +273,7 @@ class Settings(Gtk.ApplicationWindow):
                 img = Gtk.Image()
             img.get_style_context().add_class("kiwi-thumb")
             child.add(img)
-            cap = Gtk.Label(label=label)
+            cap = Gtk.Label(label=_(label))
             cap.get_style_context().add_class("caption")
             child.add(cap)
             fc = Gtk.FlowBoxChild()
@@ -309,6 +337,15 @@ class Settings(Gtk.ApplicationWindow):
         page.section(_("Effects"), card(
             row(_("Magnification"), mag, _("Icons grow when the pointer is over them.")),
             row(_("Reduce motion"), motion, _("Fewer animations: menus and panels appear at once."))))
+        if os.path.exists("/usr/bin/kiwi-desktop"):
+            desk = desktop_settings()
+            icons = Gtk.Switch(active=bool(desk.get("icons_on", True)))
+            icons.connect("notify::active", lambda sw, *_a: save_desktop_setting("icons_on", sw.get_active()))
+            widgets = Gtk.Switch(active=bool(desk.get("widgets_on", True)))
+            widgets.connect("notify::active", lambda sw, *_a: save_desktop_setting("widgets_on", sw.get_active()))
+            page.section(_("Desktop"), card(
+                row(_("Files and apps on the desktop"), icons, _("Shows what is in your Desktop folder.")),
+                row(_("Widgets"), widgets, _("Right-click the desktop to add a clock, calendar, notes…"))))
         page.section(None, dim(_("Tip: right-click an app in the Dock or in Launchpad to keep it in the Dock.")))
         return page
 

@@ -7,6 +7,7 @@
     vmctl.py SOCKET click X Y [WIDTH HEIGHT]  left click at screen pixel X,Y (needs -device usb-tablet)
     vmctl.py SOCKET rclick X Y [WIDTH HEIGHT] right click
     vmctl.py SOCKET move X Y [WIDTH HEIGHT]   move the pointer
+    vmctl.py SOCKET drag X1 Y1 X2 Y2       press at X1,Y1, move in steps to X2,Y2, release
     vmctl.py SOCKET reset                  hard reset (like the reset button)
     vmctl.py SOCKET quit                   stop the VM
 
@@ -90,6 +91,19 @@ def click(q, x, y, w=None, h=None, button="left"):
         time.sleep(0.08)
 
 
+def drag(q, x1, y1, x2, y2, steps=12):
+    w, h = screen_size(q)
+    move(q, x1, y1, w, h)
+    time.sleep(0.2)
+    q.cmd("input-send-event", events=[{"type": "btn", "data": {"down": True, "button": "left"}}])
+    time.sleep(0.3)
+    for i in range(1, steps + 1):
+        move(q, x1 + (x2 - x1) * i // steps, y1 + (y2 - y1) * i // steps, w, h)
+        time.sleep(0.12)
+    time.sleep(0.4)
+    q.cmd("input-send-event", events=[{"type": "btn", "data": {"down": False, "button": "left"}}])
+
+
 def main(argv):
     q = QMP(argv[0])
     op, args = argv[1], argv[2:]
@@ -110,6 +124,8 @@ def main(argv):
         click(q, *map(int, args), button="right")
     elif op == "move":
         move(q, *map(int, args))
+    elif op == "drag":
+        drag(q, *map(int, args))
     elif op == "reset":
         q.cmd("system_reset")
     elif op == "quit":

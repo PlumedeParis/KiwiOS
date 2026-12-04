@@ -42,3 +42,23 @@ are the apps' own icons, as published on [Flathub](https://flathub.org)
 (fetched by `scripts/fetch-store-icons.py`). They belong to their projects and
 are used only to show which app is which. Apps from Flathub are packaged by
 their authors or the Flathub community, not by Kiwi OS.
+
+### Photo wallpapers (Kiwi OS 2.3)
+
+Cropped to 16:9 and resized to 3840x2160 and 1920x1080
+(`debian/overlay/usr/share/backgrounds/kiwi/`, details in `CREDITS` there).
+
+| Wallpaper | Credit | Licence | Source |
+|---|---|---|---|
+| Cosmic Cliffs | NASA, ESA, CSA, STScI | CC BY 4.0 | [esawebb.org weic2205a](https://esawebb.org/images/weic2205a/) |
+| Milky Way | R. Wesson/ESO | CC BY 4.0 | [eso.org img_8749-2-cc](https://www.eso.org/public/images/img_8749-2-cc/) |
+| Aurora | NASA (ISS photo iss043e059141) | Public domain | [images.nasa.gov](https://images.nasa.gov/details/iss043e059141) |
+| Lagoon | NASA (ISS photo iss069e060929) | Public domain | [images.nasa.gov](https://images.nasa.gov/details/iss069e060929) |
+
+NASA, ESA and ESO do not endorse Kiwi OS.
+
+### Wine
+
+Windows App Support installs [Wine](https://www.winehq.org) (LGPL-2.1+) from
+Flathub (`org.winehq.Wine`). It is not part of the Kiwi OS image. Its icon is
+the Wine project's logo.

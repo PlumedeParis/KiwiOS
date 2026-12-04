@@ -139,6 +139,8 @@ reload() {
 	makoctl reload 2>/dev/null
 	dock="${XDG_RUNTIME_DIR:-/tmp}/kiwi-dock.pid"
 	[ -r "$dock" ] && kill -USR1 "$(cat "$dock")" 2>/dev/null
+	desk="${XDG_RUNTIME_DIR:-/tmp}/kiwi-desktop.pid"
+	[ -r "$desk" ] && kill -USR1 "$(cat "$desk")" 2>/dev/null
 	pkill -x swaybg 2>/dev/null
 	setsid swaybg -m fill -c '#15181C' -i "$(wallpaper_file)" >/dev/null 2>&1 &
 }

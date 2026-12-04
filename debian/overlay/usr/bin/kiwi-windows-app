@@ -1,0 +1,400 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Kiwi OS: run Windows programs (.exe, .msi, .lnk) with Wine.
+
+Wine is not part of the system image (to keep Kiwi OS small). It is the
+optional "Windows App Support" app of the Kiwi Store: Wine from Flathub
+(org.winehq.Wine, 64-bit "wow64" branch, which also runs 32-bit programs
+without any 32-bit Linux libraries). The first time a Windows file is opened,
+this offers to install it.
+
+    kiwi-windows-app FILE   run a Windows program (double-click in Files or on the desktop)
+    kiwi-windows-app        a small window: open a program, uninstall one, add .NET support
+                            (Wine asks to download Mono), Wine settings
+    kiwi-windows-app --sync update the Launchpad entries of installed Windows programs
+
+Programs installed with Wine get a Launchpad entry (and a desktop icon when
+their installer makes one): Wine's own shortcuts are made inside the Flatpak,
+--sync turns them into entries that start the program through Flatpak. It runs
+after each Windows program closes.
+"""
+import glob
+import grp
+import os
+import pwd
+import re
+import subprocess
+import sys
+
+APP = "org.winehq.Wine"
+STORE_ID = "windows-support"
+HELPER = ["sudo", "-n", "/usr/libexec/kiwi/store-helper"]
+HOME = os.path.expanduser("~")
+DATA = os.path.join(HOME, ".var/app", APP, "data")        # Wine's XDG_DATA_HOME inside the Flatpak
+PREFIX = os.path.join(DATA, "wine")
+APPS_DIR = os.path.join(os.environ.get("XDG_DATA_HOME", os.path.join(HOME, ".local/share")), "applications")
+ENTRY_PREFIX = "kiwi-wine-"
+FR = os.environ.get("LANG", "").startswith("fr")
+WINE = ["flatpak", "run", "--command=wine"]
+
+T = {
+    "Windows Programs": "Programmes Windows",
+    "Run programs made for Windows with Wine. Many apps and older games work, but not all of them.":
+        "Lancez des programmes conçus pour Windows avec Wine. Beaucoup d’applications et de jeux anciens "
+        "fonctionnent, mais pas tous.",
+    "Open a Windows Program…": "Ouvrir un programme Windows…",
+    "Uninstall a Program…": "Désinstaller un programme…",
+    "Wine Settings": "Réglages de Wine",
+    "Add .NET Support…": "Ajouter la prise en charge .NET…",
+    "Install Windows App Support": "Installer la prise en charge Windows",
+    "Windows App Support is not installed": "La prise en charge des applications Windows n’est pas installée",
+    "To run “{name}”, Kiwi OS needs Windows App Support (Wine). It is a free download of about 130 MB, "
+    "more if it is the first app of this kind.":
+        "Pour lancer « {name} », Kiwi OS a besoin de la prise en charge des applications Windows (Wine). "
+        "C’est un téléchargement gratuit d’environ 130 Mo, davantage si c’est la première application de ce type.",
+    "Windows programs need Windows App Support (Wine). It is a free download of about 130 MB.":
+        "Les programmes Windows ont besoin de la prise en charge des applications Windows (Wine). "
+        "C’est un téléchargement gratuit d’environ 130 Mo.",
+    "Install": "Installer", "Cancel": "Annuler", "Close": "Fermer",
+    "Ask an administrator of this computer to install Windows App Support from the Kiwi Store.":
+        "Demandez à un administrateur de cet ordinateur d’installer « Applications Windows » depuis le Kiwi Store.",
+    "Installing Windows App Support…": "Installation de la prise en charge Windows…",
+    "This can take a few minutes.": "Cela peut prendre quelques minutes.",
+    "The installation failed": "L’installation a échoué",
+    "Check the internet connection, then try again.": "Vérifiez la connexion à Internet, puis réessayez.",
+    "Getting Windows App Support ready": "Préparation de la prise en charge Windows",
+    "The first start takes a minute.": "Le premier démarrage prend une minute.",
+    "Windows programs": "Programmes Windows",
+    "Windows program": "Programme Windows",
+}
+
+
+def tr(s, **kw):
+    s = T.get(s, s) if FR else s
+    return s.format(**kw) if kw else s
+
+
+# ------------------------------------------------------------------ Wine
+def wine_installed():
+    try:
+        return subprocess.run(["flatpak", "info", APP], stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL).returncode == 0
+    except OSError:
+        return False
+
+
+def access_args(path):
+    """Let Wine's sandbox reach the folder of the file (Desktop, Downloads... are always allowed)."""
+    folder = os.path.dirname(os.path.abspath(path))
+    if folder == HOME:
+        return ["--filesystem=home"]
+    if folder in ("/", "/usr", "/etc") or folder.startswith(("/proc", "/sys", "/dev")):
+        return []
+    return ["--filesystem=" + folder]
+
+
+def run_wine(args, extra=()):
+    """Run Wine and wait until every Windows program it started has closed, then sync shortcuts."""
+    if not os.path.isdir(PREFIX):
+        # first start: set Wine up quietly, without its Mono / Gecko download questions
+        # (.NET support can be added later from the Windows Programs window)
+        notify(tr("Getting Windows App Support ready"), tr("The first start takes a minute."))
+        subprocess.run([*WINE, "--env=WINEDLLOVERRIDES=mscoree,mshtml=", APP, "wineboot", "-i"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.run([*WINE, *extra, APP, *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    subprocess.run(["flatpak", "run", "--command=wineserver", APP, "-w"],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    sync()
+
+
+def run_file(path):
+    run_wine(["start", "/wait", "/unix", os.path.abspath(path)], access_args(path))
+
+
+def notify(title, body):
+    try:
+        subprocess.Popen(["notify-send", "-a", tr("Windows Programs"), "-i", "kiwi-windows-apps", title, body],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError:
+        pass
+
+
+# ------------------------------------------------------------- shortcuts
+def read_entry(path):
+    entry = {}
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            group = None
+            for line in f:
+                line = line.rstrip("\n")
+                if line.startswith("["):
+                    group = line
+                elif group == "[Desktop Entry]" and "=" in line:
+                    k, v = line.split("=", 1)
+                    entry.setdefault(k.strip(), v)
+    except OSError:
+        pass
+    return entry
+
+
+def host_exec(exec_line):
+    """Wine's Exec (env WINEPREFIX=... wine ARGS) -> the same through Flatpak."""
+    m = re.search(r"(?:^|\s)wine(?:64)?\s+(.*)$", exec_line)
+    if not m:
+        return None
+    return f"flatpak run --command=wine {APP} {m.group(1)}"
+
+
+def find_icon(name):
+    if not name or os.path.isabs(name):
+        return name or "kiwi-windows-apps"
+    best = None
+    for size in ("256x256", "128x128", "64x64", "48x48", "32x32"):
+        hits = glob.glob(os.path.join(DATA, "icons/hicolor", size, "apps", name + ".png"))
+        if hits:
+            best = hits[0]
+            break
+    return best or "kiwi-windows-apps"
+
+
+def write_entry(path, entry, exec_line):
+    lines = ["[Desktop Entry]", "Type=Application", "Name=" + entry.get("Name", tr("Windows program")),
+             "Comment=" + tr("Windows program"), "Exec=" + exec_line, "Icon=" + find_icon(entry.get("Icon")),
+             "Categories=Wine;", "StartupNotify=false", "X-Kiwi-Wine=true"]
+    if entry.get("StartupWMClass"):
+        lines.append("StartupWMClass=" + entry["StartupWMClass"])
+    text = "\n".join(lines) + "\n"
+    try:
+        with open(path, encoding="utf-8") as f:
+            if f.read() == text:
+                return
+    except OSError:
+        pass
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.chmod(path, 0o755)
+
+
+def desktop_dir():
+    try:
+        out = subprocess.run(["xdg-user-dir", "DESKTOP"], capture_output=True, text=True).stdout.strip()
+    except OSError:
+        out = ""
+    return out if out and out != HOME else os.path.join(HOME, "Desktop")
+
+
+def sync():
+    """Launchpad entries for the Start menu shortcuts Wine made; fix its desktop icons."""
+    os.makedirs(APPS_DIR, exist_ok=True)
+    wanted = set()
+    for src in glob.glob(os.path.join(DATA, "applications/wine/**/*.desktop"), recursive=True):
+        entry = read_entry(src)
+        cmd = host_exec(entry.get("Exec", ""))
+        if not cmd or entry.get("NoDisplay", "").lower() == "true":
+            continue
+        rel = os.path.relpath(src, os.path.join(DATA, "applications/wine"))
+        slug = re.sub(r"[^A-Za-z0-9]+", "-", os.path.splitext(rel)[0]).strip("-").lower()[:80]
+        name = ENTRY_PREFIX + slug + ".desktop"
+        wanted.add(name)
+        write_entry(os.path.join(APPS_DIR, name), entry, cmd)
+    for old in glob.glob(os.path.join(APPS_DIR, ENTRY_PREFIX + "*.desktop")):
+        if os.path.basename(old) not in wanted:          # the program was uninstalled
+            os.remove(old)
+    # desktop icons: Wine writes them straight to the Desktop folder, with a host-side "wine" that
+    # does not exist here; point them at Flatpak instead
+    for path in glob.glob(os.path.join(desktop_dir(), "*.desktop")):
+        entry = read_entry(path)
+        ex = entry.get("Exec", "")
+        if "WINEPREFIX=" in ex and "flatpak run" not in ex:
+            cmd = host_exec(ex)
+            if cmd:
+                write_entry(path, entry, cmd)
+
+
+# ------------------------------------------------------------------- GUI
+def gtk():
+    sys.path.insert(0, "/usr/lib/kiwi")
+    import gi
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import GLib, Gtk
+    GLib.set_prgname("org.kiwios.WindowsApps")
+    return GLib, Gtk
+
+
+def is_admin():
+    user = pwd.getpwuid(os.getuid()).pw_name
+    try:
+        return os.getuid() == 0 or user in grp.getgrnam("sudo").gr_mem
+    except KeyError:
+        return False
+
+
+def install_dialog(file_name=None):
+    """Offer to install Wine. True when it is installed afterwards."""
+    GLib, Gtk = gtk()
+    text = (tr("To run “{name}”, Kiwi OS needs Windows App Support (Wine). It is a free download of about "
+               "130 MB, more if it is the first app of this kind.", name=file_name) if file_name
+            else tr("Windows programs need Windows App Support (Wine). It is a free download of about 130 MB."))
+    admin = is_admin()
+    dlg = Gtk.MessageDialog(modal=True, message_type=Gtk.MessageType.QUESTION,
+                            text=tr("Windows App Support is not installed"))
+    dlg.set_title(tr("Windows Programs"))
+    dlg.format_secondary_text(text if admin else text + "\n\n" +
+                              tr("Ask an administrator of this computer to install Windows App Support from "
+                                 "the Kiwi Store."))
+    if admin:
+        dlg.add_button(tr("Cancel"), Gtk.ResponseType.CANCEL)
+        dlg.add_button(tr("Install"), Gtk.ResponseType.OK).get_style_context().add_class("suggested-action")
+    else:
+        dlg.add_button(tr("Close"), Gtk.ResponseType.CANCEL)
+    ok = dlg.run() == Gtk.ResponseType.OK
+    dlg.destroy()
+    if not ok:
+        return False
+
+    # progress window, fed by the Store helper's "PROGRESS n" lines
+    win = Gtk.Window(title=tr("Windows Programs"), resizable=False, deletable=False)
+    win.set_position(Gtk.WindowPosition.CENTER)
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10, border_width=22)
+    title = Gtk.Label(xalign=0)
+    title.set_markup("<b>" + GLib.markup_escape_text(tr("Installing Windows App Support…")) + "</b>")
+    sub = Gtk.Label(label=tr("This can take a few minutes."), xalign=0)
+    sub.get_style_context().add_class("dim-label")
+    bar = Gtk.ProgressBar(width_request=360)
+    for w in (title, sub, bar):
+        box.add(w)
+    win.add(box)
+    win.show_all()
+    result = {"error": None}
+    proc = subprocess.Popen(HELPER + ["install", STORE_ID], stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, text=True)
+
+    def on_line(source, _cond):
+        line = source.readline()
+        if not line:
+            proc.wait()
+            if proc.returncode and not result["error"]:
+                result["error"] = "exit %d" % proc.returncode
+            Gtk.main_quit()
+            return False
+        parts = line.strip().split(" ", 1)
+        if parts[0] == "PROGRESS" and len(parts) == 2 and parts[1].isdigit():
+            bar.set_fraction(min(100, int(parts[1])) / 100)
+        elif parts[0] == "ERROR":
+            result["error"] = parts[1] if len(parts) == 2 else "?"
+        return True
+
+    GLib.io_add_watch(proc.stdout, GLib.PRIORITY_DEFAULT, GLib.IOCondition.IN | GLib.IOCondition.HUP, on_line)
+    Gtk.main()
+    win.destroy()
+    if result["error"] or not wine_installed():
+        err = Gtk.MessageDialog(modal=True, message_type=Gtk.MessageType.ERROR, buttons=Gtk.ButtonsType.CLOSE,
+                                text=tr("The installation failed"))
+        err.format_secondary_text(tr("Check the internet connection, then try again.") +
+                                  ("\n\n" + result["error"] if result["error"] else ""))
+        err.run()
+        err.destroy()
+        return False
+    return True
+
+
+def choose_file(Gtk, parent=None):
+    dlg = Gtk.FileChooserNative.new(tr("Open a Windows Program…"), parent, Gtk.FileChooserAction.OPEN, None, None)
+    filt = Gtk.FileFilter()
+    filt.set_name(tr("Windows programs"))
+    for pat in ("*.exe", "*.EXE", "*.msi", "*.MSI", "*.lnk", "*.bat"):
+        filt.add_pattern(pat)
+    dlg.add_filter(filt)
+    dlg.set_current_folder(os.path.join(HOME, "Downloads") if os.path.isdir(os.path.join(HOME, "Downloads"))
+                           else HOME)
+    path = dlg.get_filename() if dlg.run() == Gtk.ResponseType.ACCEPT else None
+    dlg.destroy()
+    return path
+
+
+def main_window():
+    GLib, Gtk = gtk()
+    win = Gtk.Window(title=tr("Windows Programs"), resizable=False)
+    win.set_position(Gtk.WindowPosition.CENTER)
+    win.connect("destroy", Gtk.main_quit)
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, border_width=24)
+    head = Gtk.Box(spacing=14)
+    icon = Gtk.Image.new_from_icon_name("kiwi-windows-apps", Gtk.IconSize.DIALOG)
+    icon.set_pixel_size(56)
+    head.add(icon)
+    title = Gtk.Label(xalign=0)
+    title.set_markup("<span size='large'><b>" + GLib.markup_escape_text(tr("Windows Programs")) + "</b></span>")
+    head.add(title)
+    box.add(head)
+    text = Gtk.Label(label=tr("Run programs made for Windows with Wine. Many apps and older games work, but not "
+                              "all of them."), xalign=0, wrap=True, max_width_chars=44)
+    text.get_style_context().add_class("dim-label")
+    box.add(text)
+    buttons = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_top=10)
+    box.add(buttons)
+
+    def detached(*argv):
+        # a child copy of this program waits for Wine and syncs the shortcuts afterwards
+        subprocess.Popen([sys.argv[0], *argv], start_new_session=True)
+
+    def fill():
+        for child in buttons.get_children():
+            buttons.remove(child)
+        if wine_installed():
+            items = [(tr("Open a Windows Program…"), open_program, True),
+                     (tr("Uninstall a Program…"), lambda: detached("--wine", "uninstaller"), False),
+                     (tr("Add .NET Support…"), lambda: detached("--wine", "wineboot", "-u"), False),
+                     (tr("Wine Settings"), lambda: detached("--wine", "winecfg"), False)]
+        else:
+            items = [(tr("Install Windows App Support"), install, True)]
+        for label, cb, main in items:
+            b = Gtk.Button(label=label)
+            if main:
+                b.get_style_context().add_class("suggested-action")
+            b.connect("clicked", lambda _b, cb=cb: cb())
+            buttons.add(b)
+        buttons.show_all()
+
+    def open_program():
+        path = choose_file(Gtk, win)
+        if path:
+            detached(path)
+
+    def install():
+        if install_dialog():
+            fill()
+
+    fill()
+    win.add(box)
+    win.show_all()
+    Gtk.main()
+
+
+def main():
+    args = sys.argv[1:]
+    if args == ["--sync"]:
+        sync()
+        return 0
+    if args[:1] == ["--wine"]:                     # internal: wine uninstaller / winecfg
+        if wine_installed() and args[1:] in (["uninstaller"], ["winecfg"], ["wineboot", "-u"]):
+            run_wine(args[1:])
+        return 0
+    if not args:
+        if wine_installed():
+            sync()
+        main_window()
+        return 0
+    path = args[0]
+    if path.startswith("file://"):
+        from urllib.parse import unquote, urlparse
+        path = unquote(urlparse(path).path)
+    if not os.path.isfile(path):
+        return 1
+    if not wine_installed() and not install_dialog(os.path.basename(path)):
+        return 0
+    run_file(path)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

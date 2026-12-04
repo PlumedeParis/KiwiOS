@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=Windows Programs
+Name[fr]=Programmes Windows
+Comment=Run Windows programs (.exe, .msi) with Wine
+Comment[fr]=Lancer des programmes Windows (.exe, .msi) avec Wine
+Exec=kiwi-windows-app %f
+Icon=kiwi-windows-apps
+Categories=Utility;
+Keywords=windows;wine;exe;msi;
+Keywords[fr]=windows;wine;exe;msi;programme;
+MimeType=application/x-msdownload;application/x-ms-dos-executable;application/x-dosexec;application/vnd.microsoft.portable-executable;application/x-msi;application/x-ms-shortcut;application/x-bat;
+StartupNotify=false

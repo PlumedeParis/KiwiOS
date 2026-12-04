@@ -177,6 +177,26 @@ starts without NVRAM entries); `update-grub`.
 source, Debian packages or Flatpak ref, size, descriptions in English and
 French); icons are in `/usr/share/kiwi/store/icons`. `store-helper` prints
 `PROGRESS`, `STATUS` and `ERROR` lines that the Store turns into progress bars.
+A Flathub entry may name a `branch` and `mask` patterns (refs Flatpak must
+never install, even as related refs in later updates).
+
+### Windows programs (2.3)
+
+`kiwi-windows-app` is the handler for `.exe`, `.msi`, `.lnk` and `.bat` files
+(`org.kiwios.WindowsApps.desktop`). Wine is the Store entry
+`windows-support`: `org.winehq.Wine//wow64-25.08` from Flathub, a 64-bit-only
+build whose WoW64 mode runs 32-bit programs without i386 libraries (Debian's
+own Wine would need the whole i386 architecture, well over 1 GB). Its Mono
+and Gecko extensions are masked; the first start creates the prefix with
+`WINEDLLOVERRIDES=mscoree,mshtml=` so Wine does not ask to download them, and
+*Add .NET Support* runs `wineboot -u` for programs that need Mono.
+
+A program runs with `flatpak run --command=wine --filesystem=<its folder>
+org.winehq.Wine start /wait /unix FILE`; the handler then waits for
+`wineserver -w` and runs `--sync`, which turns the Start menu shortcuts Wine
+made inside the sandbox (`~/.var/app/org.winehq.Wine/data/applications/wine`)
+into `~/.local/share/applications/kiwi-wine-*.desktop` entries that start
+through Flatpak, and rewrites Wine's desktop icons the same way.
 
 ### Graphics
 
@@ -199,7 +219,9 @@ Kiwi OS 2 replaces the Lite taskbar with its own pieces, all in
 | Top bar | Waybar (`/etc/xdg/waybar/config.jsonc`) | Kiwi menu button, active app name (`kiwi-pin active`, refreshed by signal 10 from the Dock), keyboard, network, volume, Control Center, clock |
 | Dock | `kiwi-dock` (Python, GTK 3 + gtk-layer-shell, cairo) | Draws everything in one surface. The window list comes from the `wlr-foreign-toplevel-management` protocol through `kiwi_toplevel.py`, a tiny Wayland client driven by the GLib main loop (no polling). Animations run on a 16 ms timer only while something moves. Settings: `/usr/share/kiwi/dock.json`, then `~/.config/kiwi/dock.json`; `SIGUSR1` reloads them |
 | Control Center, Kiwi menu | `kiwi-control`, `kiwi-control system` | Layer-shell overlay; network with `nmcli`, Do Not Disturb with `makoctl mode`, volume with `kiwi-volume`, power through the existing helpers |
-| Launchpad | `kiwi-menu` | Full-screen grid of every app (`Gio.AppInfo`) with search; right-click to add to or remove from the Dock |
+| Launchpad | `kiwi-menu` | Full-screen grid of every app (`Gio.AppInfo`) with search; right-click to add to or remove from the Dock, or to add to the desktop |
+| Desktop (2.3) | `kiwi-desktop` (GTK 3 + gtk-layer-shell, bottom layer, transparent over `swaybg`) | Icons for the Desktop folder (watched with `Gio.FileMonitor`) and the Trash (freedesktop `~/.local/share/Trash`, files moved with `Gio.File.trash`); widgets (Clock, Calendar, Notes, System Monitor). Positions and settings in `~/.config/kiwi/desktop.json`, notes in `~/.config/kiwi/notes/`; `SIGUSR1` reloads. Only the clock (once a minute) and a shown System Monitor (every 3 s) wake it up |
+| Kiwi Tour (2.3) | `kiwi-tour` | Overlay-layer surface that dims the screen with a spotlight cut out (cairo even-odd fill). The Dock writes its geometry to `$XDG_RUNTIME_DIR/kiwi-dock.geom`. `--first-run` (from labwc's autostart) does nothing once `~/.config/kiwi/tour-done` exists |
 | Notifications | `mako` | Styled from `design/tokens.json`; Do Not Disturb is a mako mode |
 | Windows | labwc themes + GTK 3 theme | Rounded corners, shadows and traffic-light buttons (SVGs in `/usr/share/kiwi/theme/buttons`, linked into each labwc theme). GTK 3 apps get the same buttons in their header bars. `kiwi-appearance` sets the GTK theme through GSettings, which GTK 3 reads on Wayland |
 

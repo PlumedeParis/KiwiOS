@@ -27,7 +27,8 @@ DOCK_DEFAULTS = "/usr/share/kiwi/dock.json"
 APPEARANCE = os.path.join(GLib.get_user_config_dir(), "kiwi", "appearance.conf")
 FR = os.environ.get("LANG", "").startswith("fr")
 T = {"Search": "Rechercher", "No apps found": "Aucune application trouvée",
-     "Add to Dock": "Ajouter au Dock", "Remove from Dock": "Retirer du Dock", "Open": "Ouvrir"}
+     "Add to Dock": "Ajouter au Dock", "Remove from Dock": "Retirer du Dock", "Open": "Ouvrir",
+     "Add to Desktop": "Ajouter au Bureau"}
 
 
 def tr(s):
@@ -80,6 +81,21 @@ def set_dock_apps(apps):
     try:
         os.kill(int(open(os.path.join(RUNTIME, "kiwi-dock.pid")).read()), signal.SIGUSR1)
     except (OSError, ValueError):
+        pass
+
+
+def add_to_desktop(app):
+    """Put a shortcut to the app on the desktop (marked as trusted: executable)."""
+    import shutil
+    folder = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DESKTOP)
+    if not folder or os.path.realpath(folder) == os.path.realpath(os.path.expanduser("~")):
+        folder = os.path.expanduser("~/Desktop")
+    os.makedirs(folder, exist_ok=True)
+    dest = os.path.join(folder, os.path.basename(app.get_filename()))
+    try:
+        shutil.copyfile(app.get_filename(), dest)
+        os.chmod(dest, 0o755)
+    except OSError:
         pass
 
 
@@ -171,6 +187,10 @@ class Launchpad(Gtk.Window):
             mi = Gtk.MenuItem(label=tr("Add to Dock"))
             mi.connect("activate", lambda *_a: set_dock_apps(apps + [key]))
         m.append(mi)
+        if app.get_filename() and os.path.exists("/usr/bin/kiwi-desktop"):
+            d = Gtk.MenuItem(label=tr("Add to Desktop"))
+            d.connect("activate", lambda *_a: add_to_desktop(app))
+            m.append(d)
         m.show_all()
         m.attach_to_widget(self, None)
         m.popup_at_pointer(event)

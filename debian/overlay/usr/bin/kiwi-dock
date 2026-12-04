@@ -457,6 +457,29 @@ class Dock(Gtk.Window):
         x, y, w, h = self.rect(u0, u1, 0, reach)
         region = cairo.Region(cairo.RectangleInt(int(x), int(y), int(math.ceil(w)), int(math.ceil(h))))
         win.input_shape_combine_region(region, 0, 0)
+        if self.pointer is None:
+            self.save_geometry(u0, u1)
+
+    def save_geometry(self, u0, u1):
+        """Where the shelf is, for the Kiwi Tour (widget coordinates + widget size)."""
+        alloc = self.get_allocation()
+        x, y, w, h = self.rect(u0, u1, EDGE, EDGE + self.thick)
+        geom = {"position": self.position, "x": round(x), "y": round(y), "w": round(w), "h": round(h),
+                "alloc_w": alloc.width, "alloc_h": alloc.height}
+        lay = self.layout()
+        first, last = lay[0], lay[-1]
+        fx, fy, fw, fh = self.rect(first[0] - first[1] / 2, first[0] + first[1] / 2, EDGE + PAD, EDGE + PAD + first[1])
+        geom["first"] = [round(fx), round(fy), round(fw), round(fh)]
+        if self.items and self.items[-1].kind == "trash":
+            tx, ty, tw, th = self.rect(last[0] - last[1] / 2, last[0] + last[1] / 2, EDGE + PAD, EDGE + PAD + last[1])
+            geom["trash"] = [round(tx), round(ty), round(tw), round(th)]
+        if geom != getattr(self, "_geom", None):
+            self._geom = geom
+            try:
+                with open(os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "kiwi-dock.geom"), "w") as f:
+                    json.dump(geom, f)
+            except OSError:
+                pass
 
     # -------------------------------------------------------------- drawing
     def colors(self):

@@ -1,0 +1,373 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Kiwi Tour: a short guided tour of the Kiwi OS desktop.
+
+Dims the screen, lights up one part of it at a time (the Kiwi menu, the
+Control Center, the Dock, Launchpad, the desktop, the Trash) and explains it
+in a small card. Right/Enter = next, Left = back, Escape = close.
+
+  kiwi-tour              show the tour
+  kiwi-tour --first-run  show it only if it was never finished or skipped
+                         (started at login by labwc's autostart)
+
+Finishing or skipping writes ~/.config/kiwi/tour-done. The Dock tells the tour
+where it is through $XDG_RUNTIME_DIR/kiwi-dock.geom.
+"""
+import json
+import os
+import sys
+import time
+
+sys.path.insert(0, "/usr/lib/kiwi")
+import gi  # noqa: E402
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("GtkLayerShell", "0.1")
+from gi.repository import Gdk, GLib, Gtk, GtkLayerShell  # noqa: E402
+
+try:
+    from kiwi_tokens import TOKENS  # noqa: E402
+except ImportError:
+    TOKENS = {"accents": {}}
+
+CONFIG_DIR = os.path.join(GLib.get_user_config_dir(), "kiwi")
+DONE = os.path.join(CONFIG_DIR, "tour-done")
+APPEARANCE = os.path.join(CONFIG_DIR, "appearance.conf")
+DOCK_GEOM = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "kiwi-dock.geom")
+FR = os.environ.get("LANG", "").startswith("fr")
+BAR = 30          # top bar height
+CARD_W = 360
+GAP = 14          # space between the spotlight and the card
+
+
+def appearance(key, default):
+    try:
+        with open(APPEARANCE) as f:
+            for line in f:
+                if line.startswith(key + "="):
+                    return line.split("=", 1)[1].strip().strip("'")
+    except OSError:
+        pass
+    return default
+
+
+# (title, text, target) in English and French. The target names a part of the screen.
+STEPS = [
+    ("center",
+     ("Welcome to Kiwi OS", "This short tour shows you around. It takes less than a minute."),
+     ("Bienvenue dans Kiwi OS", "Cette courte visite vous fait découvrir le système. Elle dure moins d’une minute.")),
+    ("kiwi",
+     ("The Kiwi menu", "Click the kiwi for About, Settings, Lock, Sleep, Restart and Shut Down."),
+     ("Le menu Kiwi", "Cliquez sur le kiwi pour À propos, Réglages, Verrouiller, Veille, Redémarrer et Éteindre.")),
+    ("control",
+     ("Control Center", "Wi-Fi, sound, brightness, light or dark style and more: click the icons at the top right."),
+     ("Centre de contrôle", "Wi-Fi, son, luminosité, style clair ou sombre et plus : cliquez sur les icônes en haut à droite.")),
+    ("dock",
+     ("The Dock", "Your favourite apps and the open ones. Right-click an icon to keep it in the Dock or to quit it."),
+     ("Le Dock", "Vos applications favorites et celles qui sont ouvertes. Clic droit sur une icône pour la garder dans le Dock ou la quitter.")),
+    ("launchpad",
+     ("Launchpad and Kiwi Store", "Launchpad shows all your apps. Type to search. Get more apps and games, "
+      "for free, from the Kiwi Store."),
+     ("Launchpad et Kiwi Store", "Le Launchpad affiche toutes vos applications. Tapez pour chercher. Trouvez d’autres "
+      "applications et jeux gratuits dans le Kiwi Store.")),
+    ("desktop",
+     ("Your desktop", "Files in your Desktop folder show up here. Right-click the desktop to add widgets: clock, "
+      "calendar, notes and more. Drag them where you like."),
+     ("Votre bureau", "Les fichiers de votre dossier Bureau s’affichent ici. Clic droit sur le bureau pour ajouter des "
+      "widgets : horloge, calendrier, notes et plus. Déplacez-les où vous voulez.")),
+    ("trash",
+     ("The Trash", "Deleted files wait in the Trash, so you can get them back. Empty the Trash to delete them for good."),
+     ("La corbeille", "Les fichiers supprimés attendent dans la corbeille : vous pouvez les récupérer. Videz-la pour "
+      "les supprimer définitivement.")),
+    ("center",
+     ("Windows apps", "Double-click a Windows program (.exe or .msi) to run it. The first time, Kiwi OS offers to "
+      "install Windows App Support. Many apps and older games work, but not all."),
+     ("Applications Windows", "Double-cliquez sur un programme Windows (.exe ou .msi) pour le lancer. La première "
+      "fois, Kiwi OS propose d’installer la prise en charge des applications Windows. Beaucoup d’applications et de "
+      "jeux anciens fonctionnent, mais pas tous.")),
+    ("center",
+     ("You’re all set", "You can take this tour again from Launchpad, or by right-clicking the desktop."),
+     ("Tout est prêt", "Vous pouvez refaire cette visite depuis le Launchpad, ou par un clic droit sur le bureau.")),
+]
+T = {"Back": "Retour", "Next": "Suivant", "Skip": "Passer", "Start": "Commencer", "Done": "Terminer",
+     "{n} of {total}": "{n} sur {total}"}
+
+
+def tr(s, **kw):
+    s = T.get(s, s) if FR else s
+    return s.format(**kw) if kw else s
+
+
+def css(dark, accent):
+    fill = TOKENS.get("accents", {}).get(accent, {}).get("fill", "#3B82F6")
+    if dark:
+        card, fg, dim, line, btn = "rgba(30,33,40,0.96)", "#F2F4F7", "rgba(242,244,247,0.62)", \
+            "rgba(255,255,255,0.10)", "rgba(255,255,255,0.10)"
+    else:
+        card, fg, dim, line, btn = "rgba(250,251,252,0.97)", "#15181C", "rgba(21,24,28,0.60)", \
+            "rgba(0,0,0,0.08)", "rgba(0,0,0,0.06)"
+    return f"""
+    window {{ background: transparent; }}
+    .tour-card {{ background: {card}; border-radius: 16px; border: 1px solid {line};
+                  padding: 18px 20px 16px 20px; box-shadow: 0 10px 34px rgba(0,0,0,0.35); }}
+    .tour-step {{ color: {fill}; font-size: 12px; font-weight: 600; }}
+    .tour-title {{ color: {fg}; font-size: 18px; font-weight: 700; }}
+    .tour-text {{ color: {dim}; font-size: 14px; }}
+    .tour-card button {{ border-radius: 8px; padding: 5px 14px; min-height: 0; border: none;
+                         background: {btn}; color: {fg}; box-shadow: none; }}
+    .tour-card button.tour-next {{ background: {fill}; color: #FFFFFF; font-weight: 600; }}
+    .tour-card button.tour-skip {{ background: transparent; color: {dim}; padding-left: 4px; padding-right: 4px; }}
+    """.encode()
+
+
+class Tour(Gtk.Window):
+    def __init__(self):
+        super().__init__()
+        self.step = 0
+        self.dark = appearance("KIWI_STYLE", "dark") != "light"
+        self.motion = appearance("KIWI_MOTION", "full") != "reduced"
+        self.hole = None          # spotlight drawn now (x, y, w, h) or None
+        self.anim = None          # (start rect, end rect, start time)
+
+        provider = Gtk.CssProvider()
+        provider.load_from_data(css(self.dark, appearance("KIWI_ACCENT", "blue")))
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), provider,
+                                                 Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        visual = self.get_screen().get_rgba_visual()
+        if visual:
+            self.set_visual(visual)
+        self.set_app_paintable(True)
+
+        GtkLayerShell.init_for_window(self)
+        GtkLayerShell.set_namespace(self, "kiwi-tour")
+        GtkLayerShell.set_layer(self, GtkLayerShell.Layer.OVERLAY)
+        for e in (GtkLayerShell.Edge.TOP, GtkLayerShell.Edge.BOTTOM, GtkLayerShell.Edge.LEFT,
+                  GtkLayerShell.Edge.RIGHT):
+            GtkLayerShell.set_anchor(self, e, True)
+        GtkLayerShell.set_exclusive_zone(self, -1)
+        GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.EXCLUSIVE)
+
+        self.fixed = Gtk.Fixed()
+        self.add(self.fixed)
+        self.connect("draw", self.on_draw)
+        self.connect("key-press-event", self.on_key)
+        self.size = (0, 0)
+        self.connect("size-allocate", self.on_allocate)
+
+        self.card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.card.get_style_context().add_class("tour-card")
+        self.card.set_size_request(CARD_W, -1)
+        self.counter = self.label("tour-step")
+        self.title = self.label("tour-title")
+        self.text = self.label("tour-text")
+        self.text.set_line_wrap(True)
+        self.text.set_max_width_chars(40)
+        self.title.set_line_wrap(True)
+        for w in (self.counter, self.title, self.text):
+            self.card.pack_start(w, False, False, 0)
+        row = Gtk.Box(spacing=8, margin_top=10)
+        self.skip = Gtk.Button(label=tr("Skip"))
+        self.skip.get_style_context().add_class("tour-skip")
+        self.skip.connect("clicked", lambda *_a: self.finish())
+        self.back = Gtk.Button(label=tr("Back"))
+        self.back.connect("clicked", lambda *_a: self.go(self.step - 1))
+        self.next = Gtk.Button(label=tr("Next"))
+        self.next.get_style_context().add_class("tour-next")
+        self.next.connect("clicked", lambda *_a: self.go(self.step + 1))
+        row.pack_start(self.skip, False, False, 0)
+        row.pack_end(self.next, False, False, 0)
+        row.pack_end(self.back, False, False, 0)
+        self.card.pack_start(row, False, False, 0)
+        self.fixed.put(self.card, 0, 0)
+
+        self.show_all()
+        self.go(0)
+
+    @staticmethod
+    def label(cls):
+        lab = Gtk.Label(xalign=0)
+        lab.get_style_context().add_class(cls)
+        return lab
+
+    # ------------------------------------------------------------ targets
+    def screen(self):
+        a = self.get_allocation()
+        return a.width, a.height
+
+    def dock(self, key=None):
+        try:
+            with open(DOCK_GEOM) as f:
+                g = json.load(f)
+        except (OSError, ValueError):
+            return None
+        sw, sh = self.screen()
+        ox = sw - g["alloc_w"] if g.get("position") == "right" else 0
+        oy = sh - g["alloc_h"]
+        if key:
+            if key not in g:
+                return None
+            x, y, w, h = g[key]
+        else:
+            x, y, w, h = g["x"], g["y"], g["w"], g["h"]
+        return (x + ox, y + oy, w, h)
+
+    def target(self, name):
+        sw, sh = self.screen()
+        if name == "kiwi":
+            return (4, 0, 40, BAR)
+        if name == "control":
+            return (sw - 300, 0, 296, BAR)
+        if name == "dock":
+            return self.dock()
+        if name == "launchpad":
+            return self.dock("first")
+        if name == "trash":
+            return self.dock("trash")
+        if name == "desktop":
+            return (16, BAR + 16, sw - 32, sh - BAR - 32 - (110 if self.dock() else 0))
+        return None
+
+    @staticmethod
+    def pad(r, by=6):
+        if r is None:
+            return None
+        x, y, w, h = r
+        return (x - by, y - by if y > 0 else y, w + 2 * by, h + (2 * by if y > 0 else by))
+
+    # ------------------------------------------------------------- steps
+    def go(self, i):
+        if i >= len(STEPS):
+            self.finish()
+            return
+        self.step = max(0, i)
+        name, en, fr = STEPS[self.step]
+        title, text = fr if FR else en
+        self.counter.set_text(tr("{n} of {total}", n=self.step + 1, total=len(STEPS)))
+        self.title.set_text(title)
+        self.text.set_text(text)
+        self.back.set_visible(self.step > 0)
+        last = self.step == len(STEPS) - 1
+        self.skip.set_visible(not last)
+        self.next.set_label(tr("Start") if self.step == 0 else tr("Done") if last else tr("Next"))
+        self.next.grab_focus()
+        goal = self.pad(self.target(name))
+        if self.motion and self.hole is not None and goal is not None:
+            self.anim = (self.hole, goal, time.monotonic())
+            self.add_tick_callback(self.tick)
+        else:
+            self.hole = goal
+        self.card.queue_resize()
+        GLib.idle_add(self.place_card, goal)
+        self.queue_draw()
+
+    def tick(self, _w, _clock):
+        if self.anim is None:
+            return False
+        a, b, t0 = self.anim
+        t = min(1.0, (time.monotonic() - t0) / 0.22)
+        e = 1 - (1 - t) ** 3
+        self.hole = tuple(p + (q - p) * e for p, q in zip(a, b))
+        self.queue_draw()
+        if t >= 1.0:
+            self.anim = None
+            return False
+        return True
+
+    def on_allocate(self, _w, alloc):
+        # never move the card while GTK is laying out the window: do it right after
+        if (alloc.width, alloc.height) != self.size:
+            self.size = (alloc.width, alloc.height)
+            GLib.idle_add(self.place_card)
+
+    def place_card(self, hole=None):
+        sw, sh = self.screen()
+        if sw <= 1:
+            return
+        if hole is None:
+            hole = self.pad(self.target(STEPS[self.step][0]))
+        _m, nat = self.card.get_preferred_size()
+        cw, ch = max(CARD_W, nat.width), nat.height
+        if hole is None:
+            x, y = (sw - cw) / 2, (sh - ch) / 2
+        else:
+            hx, hy, hw, hh = hole
+            spots = [((hx + hw / 2 - cw / 2), hy + hh + GAP),        # below
+                     ((hx + hw / 2 - cw / 2), hy - ch - GAP),        # above
+                     (hx + hw + GAP, hy + hh / 2 - ch / 2),          # right
+                     (hx - cw - GAP, hy + hh / 2 - ch / 2)]          # left
+            if hh > sh / 2:                                          # big area: card in the middle of it
+                spots.insert(0, (hx + hw / 2 - cw / 2, hy + hh / 2 - ch / 2))
+            x, y = spots[0]
+            for sx, sy in spots:
+                if 8 <= sx and sx + cw <= sw - 8 and 8 <= sy and sy + ch <= sh - 8:
+                    x, y = sx, sy
+                    break
+            x = min(max(8, x), sw - cw - 8)
+            y = min(max(8, y), sh - ch - 8)
+        self.fixed.move(self.card, int(x), int(y))
+
+    # ----------------------------------------------------------- drawing
+    def on_draw(self, _w, cr):
+        sw, sh = self.screen()
+        cr.set_operator(0)  # CLEAR
+        cr.paint()
+        cr.set_operator(2)  # OVER
+        cr.set_fill_rule(1)  # EVEN_ODD: the spotlight is a hole in the dim layer
+        cr.rectangle(0, 0, sw, sh)
+        if self.hole:
+            self.rounded(cr, *self.hole, 14)
+        cr.set_source_rgba(0, 0, 0, 0.55 if self.dark else 0.45)
+        cr.fill()
+        if self.hole:
+            self.rounded(cr, *self.hole, 14)
+            cr.set_source_rgba(1, 1, 1, 0.85)
+            cr.set_line_width(2)
+            cr.stroke()
+        return False
+
+    @staticmethod
+    def rounded(cr, x, y, w, h, r):
+        r = min(r, w / 2, h / 2)
+        cr.new_sub_path()
+        cr.arc(x + w - r, y + r, r, -1.5708, 0)
+        cr.arc(x + w - r, y + h - r, r, 0, 1.5708)
+        cr.arc(x + r, y + h - r, r, 1.5708, 3.1416)
+        cr.arc(x + r, y + r, r, 3.1416, 4.7124)
+        cr.close_path()
+
+    # ------------------------------------------------------------- input
+    def on_key(self, _w, event):
+        name = Gdk.keyval_name(event.keyval)
+        if name == "Escape":
+            self.finish()
+        elif name in ("Right", "Return", "KP_Enter", "space"):
+            self.go(self.step + 1)
+        elif name == "Left":
+            self.go(self.step - 1)
+        else:
+            return False
+        return True
+
+    def finish(self):
+        try:
+            os.makedirs(CONFIG_DIR, exist_ok=True)
+            with open(DONE, "w") as f:
+                f.write("1\n")
+        except OSError:
+            pass
+        Gtk.main_quit()
+
+
+def main():
+    if "--first-run" in sys.argv:
+        if os.path.exists(DONE):
+            return 0
+        time.sleep(2)  # let the Dock and the desktop appear first
+    Tour()
+    Gtk.main()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

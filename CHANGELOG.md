@@ -4,6 +4,44 @@ All notable changes to Kiwi OS are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.3.0] - 2026-12-04
+
+A real desktop with widgets, four new 4K wallpapers, a guided tour and
+Windows programs.
+
+### Added
+- Desktop: the files, folders and apps in your Desktop folder show up as
+  icons, with the Trash at the top right. Double-click to open, drag to move,
+  drop files on a folder or on the Trash, F2 renames, Delete moves to the
+  Trash, Shift+Delete deletes for good. Right-click the desktop for New
+  Folder, New Text Document, Clean Up and more. Add an app from Launchpad
+  (right-click > Add to Desktop).
+- Widgets: Clock, Calendar, Notes and System Monitor. Right-click the
+  desktop > Add Widget, drag them where you like, right-click to remove.
+  Both icons and widgets can be turned off in Settings > Desktop & Dock.
+- Trash: deleted files are kept in the Trash until you empty it; emptying
+  it (from the desktop, the Dock or Files) deletes them for good.
+- Four 4K wallpapers: Cosmic Cliffs (James Webb Space Telescope), Milky Way
+  (ESO, Chile), Aurora and Lagoon (both photographed from the International
+  Space Station). The 4K version is used only on screens wider than
+  2560 pixels; smaller screens get a 1080p copy.
+- Kiwi Tour: a one-minute guided tour that lights up each part of the
+  screen. It starts at the first login and is in Launchpad and in the
+  desktop's right-click menu.
+- Windows programs: double-click an .exe or .msi file to run it. The first
+  time, Kiwi OS offers to install "Windows App Support" (Wine 11 from
+  Flathub, about 130 MB to download). Installed Windows programs get an
+  entry in Launchpad, and a desktop icon when their installer makes one.
+  The "Windows Programs" app opens a program, uninstalls one, adds .NET
+  support or opens Wine settings.
+
+### Changed
+- Wine is not part of the system image: it is only downloaded when you
+  need it, and its optional .NET (Mono) and web (Gecko) parts, about 450 MB,
+  are skipped unless you ask for them.
+- The Dock tells the tour where it is (a small file in the session's
+  runtime folder).
+
 ## [2.2.0] - 2026-12-04
 
 More apps and games in the Kiwi Store, and a faster, smoother system.

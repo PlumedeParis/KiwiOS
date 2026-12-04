@@ -10,7 +10,7 @@ computer, Windows and your files are not changed.
 ## What you need
 
 - [VirtualBox](https://www.virtualbox.org) 7.0 or later
-- `kiwios-2.2.0-x86_64.iso` (about 500 MB)
+- `kiwios-2.3.0-x86_64.iso` (about 500 MB)
 - 4 GB of free memory and about 30 GB of free disk space on your computer
 
 ## 1. Create the virtual machine
@@ -20,7 +20,7 @@ In VirtualBox, click **New**:
 | | |
 |---|---|
 | Name | `Kiwi OS` |
-| ISO Image | choose `kiwios-2.2.0-x86_64.iso` |
+| ISO Image | choose `kiwios-2.3.0-x86_64.iso` |
 | Type / Version | **Linux** / **Debian (64-bit)** |
 | Skip Unattended Installation | **ticked** (Kiwi OS has its own installer) |
 | Base Memory | **4096 MB** (2048 MB minimum) |
@@ -95,6 +95,24 @@ your password.
 - **Files**: your Documents, Downloads, Pictures, Music and Videos folders
   are kept on the virtual disk. Deleting moves files to the Trash (restore
   them from there); Shift+Delete deletes for good.
+- **Desktop**: what is in your Desktop folder shows up on the desktop, with
+  the **Trash** at the top right. Double-click to open, drag to move, drop
+  files on a folder or the Trash. Right-click the desktop for New Folder,
+  New Text Document, **Add Widget** (Clock, Calendar, Notes, System Monitor)
+  and Clean Up. To put an app on the desktop: right-click it in Launchpad >
+  *Add to Desktop*. Turn icons or widgets off in **Settings → Desktop & Dock**.
+- **Trash**: deleted files stay in the Trash until you empty it (right-click
+  the Trash > *Empty Trash*); then they are deleted for good.
+- **Kiwi Tour**: starts at the first login; open it again from Launchpad or
+  the desktop's right-click menu.
+- **Windows programs**: double-click an `.exe` or `.msi` file (for example in
+  Downloads). The first time, Kiwi OS offers to install *Windows App Support*
+  (Wine, about 130 MB to download, more if Flathub's shared runtime is not
+  there yet; only an administrator can install it). Programs you install
+  appear in Launchpad. The **Windows Programs** app (in Launchpad) opens a
+  program, uninstalls one, adds .NET support (for programs that need it) or
+  opens Wine settings. Many apps and older games work, but not all: programs
+  with anti-cheat or that need special drivers do not.
 - **Lock** the screen with Windows+L.
 - **Settings**: style (Dark, Light, High contrast), accent colour, wallpaper,
   Desktop & Dock, Notifications, keyboard, language, network, sound and

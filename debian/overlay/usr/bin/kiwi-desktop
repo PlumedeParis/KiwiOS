@@ -1,0 +1,1199 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Kiwi OS 2 desktop: files, folders and apps on the desktop, the Trash, widgets.
+
+- shows what is in your Desktop folder (~/Desktop, ~/Bureau in French) as icons,
+  plus the Trash; double-click opens, drag to move them around
+- drop files from Files to move them to the desktop; drop them on the Trash or
+  on a folder icon to move them there
+- Delete moves the selection to the Trash, Shift+Delete deletes for good,
+  F2 renames, Enter opens, Ctrl+A selects everything
+- right click: New Folder, New Text Document, Add Widget (Clock, Calendar,
+  Notes, System Monitor), Clean Up, wallpaper and settings
+- apps: right-click an app in Launchpad > Add to Desktop
+
+Settings and icon/widget positions are in ~/.config/kiwi/desktop.json.
+kill -USR1 the desktop (pid in $XDG_RUNTIME_DIR/kiwi-desktop.pid) to reload
+the style and settings. Nothing runs in the background except the clock (once
+a minute) and the System Monitor widget (every 3 seconds, only when shown).
+"""
+import json
+import os
+import shutil
+import signal
+import stat
+import sys
+import time
+
+sys.path.insert(0, "/usr/lib/kiwi")
+import cairo  # noqa: E402
+import gi  # noqa: E402
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("GtkLayerShell", "0.1")
+from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, GtkLayerShell, Pango  # noqa: E402
+
+try:
+    from kiwi_tokens import TOKENS  # noqa: E402
+except ImportError:
+    TOKENS = {"accents": {}}
+
+RUNTIME = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
+PIDFILE = os.path.join(RUNTIME, "kiwi-desktop.pid")
+CONFIG_DIR = os.path.join(GLib.get_user_config_dir(), "kiwi")
+CONFIG = os.path.join(CONFIG_DIR, "desktop.json")
+NOTES_DIR = os.path.join(CONFIG_DIR, "notes")
+APPEARANCE = os.path.join(CONFIG_DIR, "appearance.conf")
+DOCK_CONFIG = os.path.join(CONFIG_DIR, "dock.json")
+DOCK_DEFAULTS = "/usr/share/kiwi/dock.json"
+TRASH = os.path.join(GLib.get_user_data_dir(), "Trash")
+TRASH_KEY = "::trash"
+FR = os.environ.get("LANG", "").startswith("fr")
+
+CELL_W, CELL_H = 100, 104        # icon grid
+ICON = 56
+MARGIN = 14
+
+T = {
+    "Trash": "Corbeille", "Open": "Ouvrir", "Rename…": "Renommer…", "Move to Trash": "Mettre à la corbeille",
+    "Empty Trash": "Vider la corbeille", "Show in Files": "Afficher dans Fichiers",
+    "New Folder": "Nouveau dossier", "New Text Document": "Nouveau document texte",
+    "Add Widget": "Ajouter un widget", "Clock": "Horloge", "Calendar": "Calendrier", "Notes": "Notes",
+    "System Monitor": "Moniteur système", "Remove Widget": "Retirer le widget", "Clean Up": "Ranger",
+    "Change Wallpaper…": "Changer le fond d’écran…", "Desktop & Dock Settings…": "Réglages du Bureau et du Dock…",
+    "Launchpad": "Launchpad", "Files": "Fichiers", "Terminal": "Terminal", "Kiwi Tour": "Visite de Kiwi",
+    "Lock Screen": "Verrouiller l’écran", "Rename": "Renommer", "Cancel": "Annuler", "Delete": "Supprimer",
+    "Delete permanently?": "Supprimer définitivement ?", "This cannot be undone.": "Cette action est irréversible.",
+    "Untitled": "Sans titre", "Memory": "Mémoire", "Disk": "Disque", "Processor": "Processeur",
+    "Write something…": "Écrivez quelque chose…",
+    "Open this app?": "Ouvrir cette application ?",
+    "“{name}” was not added from Launchpad. Only open it if you trust where it came from.":
+        "« {name} » n’a pas été ajoutée depuis le Launchpad. Ne l’ouvrez que si vous avez confiance en sa provenance.",
+    "Allow and Open": "Autoriser et ouvrir", "No app can open this file.": "Aucune application ne peut ouvrir ce fichier.",
+    "A file with this name already exists.": "Un fichier portant ce nom existe déjà.",
+    "Remove from Desktop": "Retirer du Bureau",
+}
+DAYS_EN = ["M", "T", "W", "T", "F", "S", "S"]
+DAYS_FR = ["L", "M", "M", "J", "V", "S", "D"]
+MONTHS_FR = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre",
+             "octobre", "novembre", "décembre"]
+
+
+def tr(s, **kw):
+    s = T.get(s, s) if FR else s
+    return s.format(**kw) if kw else s
+
+
+def desktop_dir():
+    d = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DESKTOP)
+    if not d or os.path.realpath(d) == os.path.realpath(os.path.expanduser("~")):
+        d = os.path.expanduser("~/Desktop")
+    os.makedirs(d, exist_ok=True)
+    return d
+
+
+def appearance(key, default):
+    try:
+        with open(APPEARANCE) as f:
+            for line in f:
+                if line.startswith(key + "="):
+                    return line.split("=", 1)[1].strip().strip("'")
+    except OSError:
+        pass
+    return default
+
+
+def read_json(path, default):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def write_json(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(data, f, indent=1)
+    os.replace(tmp, path)
+
+
+def trash_full():
+    try:
+        return bool(os.listdir(os.path.join(TRASH, "files")))
+    except OSError:
+        return False
+
+
+def unique_path(folder, name):
+    path = os.path.join(folder, name)
+    if not os.path.lexists(path):
+        return path
+    stem, ext = os.path.splitext(name)
+    if os.path.isdir(path) or stem.startswith("."):
+        stem, ext = name, ""
+    n = 2
+    while os.path.lexists(os.path.join(folder, f"{stem} ({n}){ext}")):
+        n += 1
+    return os.path.join(folder, f"{stem} ({n}){ext}")
+
+
+def spawn(*argv):
+    try:
+        Gio.Subprocess.new(list(argv), Gio.SubprocessFlags.STDOUT_SILENCE | Gio.SubprocessFlags.STDERR_SILENCE)
+    except GLib.Error:
+        pass
+
+
+def launch_context():
+    return Gdk.Display.get_default().get_app_launch_context()
+
+
+def css(dark, accent):
+    fill = TOKENS.get("accents", {}).get(accent, {}).get("fill", "#3B82F6").lstrip("#")
+    r, g, b = (int(fill[i:i + 2], 16) for i in (0, 2, 4))
+    if dark:
+        glass, border, fg, dim, track = ("rgba(26, 28, 34, 0.58)", "rgba(255, 255, 255, 0.14)", "#F2F4F7",
+                                         "rgba(242, 244, 247, 0.62)", "rgba(255, 255, 255, 0.14)")
+    else:
+        glass, border, fg, dim, track = ("rgba(250, 250, 252, 0.74)", "rgba(255, 255, 255, 0.85)", "#15171B",
+                                         "rgba(21, 23, 27, 0.58)", "rgba(0, 0, 0, 0.10)")
+    return f"""
+.kd-icon {{ border-radius: 10px; padding: 6px 4px 4px 4px; border: 1px solid transparent; }}
+.kd-icon.hover {{ background-color: rgba(255, 255, 255, 0.10); }}
+.kd-icon.selected {{ background-color: rgba({r}, {g}, {b}, 0.42); border-color: rgba(255, 255, 255, 0.30); }}
+.kd-icon.drop {{ background-color: rgba({r}, {g}, {b}, 0.55); border-color: rgba(255, 255, 255, 0.6); }}
+.kd-label {{ color: #FFFFFF; font-size: 12px; font-weight: 500;
+            text-shadow: 0 1px 2px rgba(0, 0, 0, 0.95), 0 0 6px rgba(0, 0, 0, 0.55); }}
+.kd-widget {{ background-color: {glass}; border: 1px solid {border}; border-radius: 20px;
+             color: {fg}; padding: 14px 16px; }}
+.kd-widget.dragging {{ border-color: rgba({r}, {g}, {b}, 0.9); }}
+.kd-dim {{ color: {dim}; font-size: 11px; }}
+.kd-clock-time {{ font-size: 44px; font-weight: 300; }}
+.kd-clock-date {{ font-size: 13px; font-weight: 600; color: {dim}; }}
+.kd-cal-title {{ font-size: 13px; font-weight: 700; color: rgb({r}, {g}, {b}); }}
+.kd-cal-day {{ font-size: 11px; min-width: 24px; min-height: 22px; }}
+.kd-cal-head {{ font-size: 10px; font-weight: 700; color: {dim}; min-width: 24px; }}
+.kd-cal-other {{ color: {dim}; opacity: 0.5; }}
+.kd-cal-today {{ background-color: rgb({r}, {g}, {b}); color: #FFFFFF; border-radius: 11px; font-weight: 700; }}
+.kd-title {{ font-size: 12px; font-weight: 700; }}
+textview.kd-notes, textview.kd-notes text, textview.kd-notes border {{
+  background-color: transparent; background-image: none; color: {fg}; font-size: 13px; }}
+.kd-mon-value {{ font-size: 12px; font-weight: 600; }}
+levelbar.kd-bar trough {{ background-color: {track}; border: none; border-radius: 3px; min-height: 6px; }}
+levelbar.kd-bar block.filled {{ background-color: rgb({r}, {g}, {b}); border: none; border-radius: 3px; }}
+levelbar.kd-bar block.empty {{ background-color: transparent; border: none; }}
+"""
+
+
+# ------------------------------------------------------------------- items
+class Item:
+    """One thing on the desktop: a file, a folder, an app (.desktop file) or the Trash."""
+
+    def __init__(self, path=None, trash=False):
+        self.path, self.trash = path, trash
+        self.key = TRASH_KEY if trash else os.path.basename(path)
+        self.app = None
+        self.is_dir = False
+        self.gicon = None
+        self.thumb = None
+        if trash:
+            self.name = tr("Trash")
+            return
+        self.is_dir = os.path.isdir(path)
+        self.name = GLib.filename_display_name(self.key)
+        if self.key.endswith(".desktop") and not self.is_dir:
+            try:
+                self.app = Gio.DesktopAppInfo.new_from_filename(path)
+            except TypeError:
+                self.app = None
+            if self.app:
+                self.name = self.app.get_display_name() or self.name
+                self.gicon = self.app.get_icon()
+        if self.gicon is None:
+            try:
+                info = Gio.File.new_for_path(path).query_info("standard::icon,standard::content-type",
+                                                              Gio.FileQueryInfoFlags.NONE, None)
+                self.gicon = info.get_icon()
+                ctype = info.get_content_type() or ""
+                if ctype.startswith("image/") and os.path.getsize(path) < 40 * 1024 * 1024:
+                    self.thumb = True        # loaded later, in idle time
+            except GLib.Error:
+                pass
+
+    @property
+    def uri(self):
+        return Gio.File.new_for_path(self.path).get_uri() if self.path else "trash:///"
+
+
+class Icon(Gtk.EventBox):
+    def __init__(self, desk, item):
+        super().__init__(visible_window=False)
+        self.desk, self.item = desk, item
+        self.set_size_request(CELL_W - 8, -1)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        box.get_style_context().add_class("kd-icon")
+        self.box = box
+        self.image = Gtk.Image()
+        self.image.set_pixel_size(ICON)
+        self.set_icon()
+        box.pack_start(self.image, False, False, 0)
+        lbl = Gtk.Label(label=item.name, justify=Gtk.Justification.CENTER, wrap=True,
+                        wrap_mode=Pango.WrapMode.WORD_CHAR, max_width_chars=12, lines=2,
+                        ellipsize=Pango.EllipsizeMode.END)
+        lbl.get_style_context().add_class("kd-label")
+        box.pack_start(lbl, False, False, 0)
+        self.add(box)
+        self.set_tooltip_text(item.name)
+        self.add_events(Gdk.EventMask.ENTER_NOTIFY_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK)
+        self.connect("enter-notify-event", lambda *_a: box.get_style_context().add_class("hover"))
+        self.connect("leave-notify-event", lambda *_a: box.get_style_context().remove_class("hover"))
+        # drag to move on the desktop, or out to another app
+        self.drag_source_set(Gdk.ModifierType.BUTTON1_MASK, [], Gdk.DragAction.MOVE | Gdk.DragAction.COPY)
+        self.drag_source_add_uri_targets()
+        self.connect("drag-begin", self.on_drag_begin)
+        self.connect("drag-data-get", self.on_drag_data_get)
+        # connected after drag_source_set, so the drag code sees the press first
+        self.connect("button-press-event", self.on_press)
+        # folders and the Trash accept dropped files
+        if item.trash or item.is_dir:
+            self.drag_dest_set(Gtk.DestDefaults.ALL, [], Gdk.DragAction.MOVE | Gdk.DragAction.COPY)
+            self.drag_dest_add_uri_targets()
+            self.connect("drag-data-received", self.on_drop)
+            self.connect("drag-motion", lambda *_a: box.get_style_context().add_class("drop") or False)
+            self.connect("drag-leave", lambda *_a: box.get_style_context().remove_class("drop"))
+
+    def set_icon(self):
+        it = self.item
+        if it.trash:
+            self.image.set_from_icon_name("kiwi-trash-full" if trash_full() else "kiwi-trash", Gtk.IconSize.DIALOG)
+        elif it.gicon:
+            self.image.set_from_gicon(it.gicon, Gtk.IconSize.DIALOG)
+        else:
+            self.image.set_from_icon_name("text-x-generic", Gtk.IconSize.DIALOG)
+        self.image.set_pixel_size(ICON)
+
+    def load_thumb(self):
+        try:
+            pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(self.item.path, ICON, ICON, True)
+            self.image.set_from_pixbuf(pb)
+        except GLib.Error:
+            pass
+        return False
+
+    def set_selected(self, on):
+        ctx = self.box.get_style_context()
+        (ctx.add_class if on else ctx.remove_class)("selected")
+
+    def on_press(self, _w, event):
+        self.desk.grab_focus_on_click()
+        if event.type == Gdk.EventType.DOUBLE_BUTTON_PRESS and event.button == 1:
+            self.desk.open_selection()
+            return True
+        if event.type != Gdk.EventType.BUTTON_PRESS:
+            return True
+        ctrl = event.state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.SHIFT_MASK)
+        if event.button == 1:
+            if ctrl:
+                self.desk.toggle_select(self)
+            elif self not in self.desk.selection:
+                self.desk.select([self])
+            return True
+        if event.button == 3:
+            if self not in self.desk.selection:
+                self.desk.select([self])
+            self.desk.icon_menu(self, event)
+            return True
+        return False
+
+    def on_drag_begin(self, _w, context):
+        pb = self.image.get_pixbuf()
+        if pb is None:
+            theme = Gtk.IconTheme.get_default()
+            name = "kiwi-trash" if self.item.trash else None
+            try:
+                info = theme.lookup_by_gicon(self.item.gicon, ICON, Gtk.IconLookupFlags.FORCE_SIZE) \
+                    if self.item.gicon else theme.lookup_icon(name or "text-x-generic", ICON, 0)
+                pb = info.load_icon() if info else None
+            except GLib.Error:
+                pb = None
+        if pb:
+            Gtk.drag_set_icon_pixbuf(context, pb, ICON // 2, ICON // 2)
+
+    def on_drag_data_get(self, _w, _context, data, _info, _time):
+        uris = [i.item.uri for i in self.desk.selection if i.item.path] or \
+               ([self.item.uri] if self.item.path else [])
+        data.set_uris(uris)
+
+    def on_drop(self, _w, context, _x, _y, data, _info, time_):
+        paths = [Gio.File.new_for_uri(u).get_path() for u in data.get_uris()]
+        paths = [p for p in paths if p and os.path.realpath(p) != os.path.realpath(self.item.path or "")]
+        if self.item.trash:
+            self.desk.trash_paths(paths)
+        else:
+            self.desk.move_into(paths, self.item.path)
+        Gtk.drag_finish(context, True, False, time_)
+        self.desk.queue_refresh()
+
+
+# ----------------------------------------------------------------- widgets
+class Widget(Gtk.Box):
+    """A glass card on the desktop that can be dragged around (by its handle)."""
+    kind = ""
+    title = ""
+    whole = True        # the whole card is the handle (Notes: only its title)
+
+    def __init__(self, desk, spec):
+        super().__init__()
+        self.desk, self.spec = desk, spec
+        self.card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        self.card.get_style_context().add_class("kd-widget")
+        self.handle = Gtk.EventBox(visible_window=False)
+        if self.whole:
+            self.handle.add(self.card)
+            self.add(self.handle)
+        else:
+            self.add(self.card)
+        self.handle.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK
+                               | Gdk.EventMask.POINTER_MOTION_MASK)
+        self.handle.connect("button-press-event", self.on_press)
+        self.handle.connect("button-release-event", self.on_release)
+        self.handle.connect("motion-notify-event", self.on_motion)
+        self.connect("destroy", lambda *_a: self.stop())
+        self.drag = None
+        self.timer = 0
+
+    def stop(self):
+        if self.timer:
+            GLib.source_remove(self.timer)
+            self.timer = 0
+
+    def on_press(self, _w, event):
+        self.desk.grab_focus_on_click()
+        self.desk.select([])
+        if event.button == 3:
+            m = Gtk.Menu()
+            mi = Gtk.MenuItem(label=tr("Remove Widget"))
+            mi.connect("activate", lambda *_a: self.desk.remove_widget(self))
+            m.append(mi)
+            self.desk.popup(m, event)
+            return True
+        if event.button == 1 and event.type == Gdk.EventType.BUTTON_PRESS:
+            self.drag = (event.x_root, event.y_root, self.spec["x"], self.spec["y"])
+            return True
+        return False
+
+    def on_motion(self, _w, event):
+        if not self.drag:
+            return False
+        x0, y0, sx, sy = self.drag
+        if abs(event.x_root - x0) + abs(event.y_root - y0) > 3:
+            self.card.get_style_context().add_class("dragging")
+        x, y = self.desk.clamp_widget(self, sx + event.x_root - x0, sy + event.y_root - y0)
+        self.desk.fixed.move(self, x, y)
+        self.spec["x"], self.spec["y"] = x, y
+        return True
+
+    def on_release(self, _w, _event):
+        if self.drag:
+            self.drag = None
+            self.card.get_style_context().remove_class("dragging")
+            x, y = (round(self.spec[k] / 8) * 8 for k in ("x", "y"))
+            self.spec["x"], self.spec["y"] = self.desk.clamp_widget(self, x, y)
+            self.desk.fixed.move(self, self.spec["x"], self.spec["y"])
+            self.desk.save()
+        return True
+
+
+class ClockWidget(Widget):
+    kind, title = "clock", "Clock"
+
+    def __init__(self, desk, spec):
+        super().__init__(desk, spec)
+        self.time = Gtk.Label(xalign=0)
+        self.time.get_style_context().add_class("kd-clock-time")
+        self.date = Gtk.Label(xalign=0)
+        self.date.get_style_context().add_class("kd-clock-date")
+        self.card.add(self.time)
+        self.card.add(self.date)
+        self.card.set_size_request(220, -1)
+        self.tick()
+
+    def tick(self):
+        now = time.localtime()
+        self.time.set_text(time.strftime("%H:%M", now))
+        if FR:
+            days = ["Lundi", "Mardi", "Mercredi", "Jeudi", "Vendredi", "Samedi", "Dimanche"]
+            self.date.set_text(f"{days[now.tm_wday]} {now.tm_mday} {MONTHS_FR[now.tm_mon - 1]}")
+        else:
+            self.date.set_text(time.strftime("%A, %B %-d", now))
+        self.timer = GLib.timeout_add_seconds(61 - now.tm_sec, self.tick)
+        return False
+
+
+class CalendarWidget(Widget):
+    kind, title = "calendar", "Calendar"
+
+    def __init__(self, desk, spec):
+        super().__init__(desk, spec)
+        self.head = Gtk.Label(xalign=0)
+        self.head.get_style_context().add_class("kd-cal-title")
+        self.card.add(self.head)
+        self.grid = Gtk.Grid(row_spacing=2, column_spacing=2)
+        self.card.add(self.grid)
+        self.day = None
+        self.tick()
+
+    def tick(self):
+        import calendar
+        now = time.localtime()
+        if self.day != now.tm_yday:
+            self.day = now.tm_yday
+            for c in self.grid.get_children():
+                c.destroy()
+            month = MONTHS_FR[now.tm_mon - 1].capitalize() if FR else time.strftime("%B", now)
+            self.head.set_text(f"{month} {now.tm_year}")
+            for i, d in enumerate(DAYS_FR if FR else DAYS_EN):
+                lbl = Gtk.Label(label=d)
+                lbl.get_style_context().add_class("kd-cal-head")
+                self.grid.attach(lbl, i, 0, 1, 1)
+            weeks = calendar.Calendar(0).monthdatescalendar(now.tm_year, now.tm_mon)
+            for r, week in enumerate(weeks):
+                for c, d in enumerate(week):
+                    lbl = Gtk.Label(label=str(d.day))
+                    ctx = lbl.get_style_context()
+                    ctx.add_class("kd-cal-day")
+                    if d.month != now.tm_mon:
+                        ctx.add_class("kd-cal-other")
+                    elif d.day == now.tm_mday:
+                        ctx.add_class("kd-cal-today")
+                    self.grid.attach(lbl, c, r + 1, 1, 1)
+            self.grid.show_all()
+        # check again just after midnight
+        secs = (23 - now.tm_hour) * 3600 + (59 - now.tm_min) * 60 + (60 - now.tm_sec) + 2
+        self.timer = GLib.timeout_add_seconds(min(secs, 3600), self.tick)
+        return False
+
+
+class NotesWidget(Widget):
+    kind, title = "notes", "Notes"
+    whole = False
+
+    def __init__(self, desk, spec):
+        super().__init__(desk, spec)
+        head = Gtk.Label(label=tr("Notes"), xalign=0)
+        head.get_style_context().add_class("kd-title")
+        self.handle.add(head)
+        self.card.add(self.handle)
+        self.view = Gtk.TextView(wrap_mode=Gtk.WrapMode.WORD_CHAR, accepts_tab=False)
+        self.view.get_style_context().add_class("kd-notes")
+        self.view.set_size_request(230, 150)
+        self.buffer = self.view.get_buffer()
+        self.file = os.path.join(NOTES_DIR, f"{spec['id']}.txt")
+        try:
+            with open(self.file, encoding="utf-8") as f:
+                self.buffer.set_text(f.read())
+        except OSError:
+            pass
+        self.placeholder = Gtk.Label(label=tr("Write something…"), xalign=0, no_show_all=True)
+        self.placeholder.get_style_context().add_class("kd-dim")
+        self.card.add(self.placeholder)
+        self.card.add(self.view)
+        self.save_id = 0
+        self.buffer.connect("changed", self.on_changed)
+        self.update_placeholder()
+
+    def update_placeholder(self):
+        self.placeholder.set_visible(self.buffer.get_char_count() == 0)
+
+    def on_changed(self, _b):
+        self.update_placeholder()
+        if self.save_id:
+            GLib.source_remove(self.save_id)
+        self.save_id = GLib.timeout_add(800, self.write)
+
+    def write(self):
+        self.save_id = 0
+        os.makedirs(NOTES_DIR, exist_ok=True)
+        text = self.buffer.get_text(self.buffer.get_start_iter(), self.buffer.get_end_iter(), False)
+        try:
+            with open(self.file + ".tmp", "w", encoding="utf-8") as f:
+                f.write(text)
+            os.replace(self.file + ".tmp", self.file)
+        except OSError:
+            pass
+        return False
+
+    def stop(self):
+        if self.save_id:
+            GLib.source_remove(self.save_id)
+            self.write()
+        super().stop()
+
+
+class MonitorWidget(Widget):
+    kind, title = "monitor", "System Monitor"
+
+    def __init__(self, desk, spec):
+        super().__init__(desk, spec)
+        head = Gtk.Label(label=tr("System Monitor"), xalign=0)
+        head.get_style_context().add_class("kd-title")
+        self.card.add(head)
+        self.rows = {}
+        for key in ("Processor", "Memory", "Disk"):
+            top = Gtk.Box(spacing=6)
+            name = Gtk.Label(label=tr(key), xalign=0)
+            name.get_style_context().add_class("kd-dim")
+            value = Gtk.Label(xalign=1)
+            value.get_style_context().add_class("kd-mon-value")
+            top.pack_start(name, True, True, 0)
+            top.pack_end(value, False, False, 0)
+            bar = Gtk.LevelBar(min_value=0, max_value=1)
+            bar.get_style_context().add_class("kd-bar")
+            for off in ("low", "high", "full"):
+                bar.remove_offset_value(off)
+            self.card.add(top)
+            self.card.add(bar)
+            self.rows[key] = (value, bar)
+        self.card.set_size_request(220, -1)
+        self.cpu_prev = None
+        self.tick()
+
+    def cpu(self):
+        with open("/proc/stat") as f:
+            vals = [int(v) for v in f.readline().split()[1:]]
+        idle, total = vals[3] + vals[4], sum(vals[:8])
+        prev, self.cpu_prev = self.cpu_prev, (idle, total)
+        if not prev or total == prev[1]:
+            return 0.0
+        return 1 - (idle - prev[0]) / (total - prev[1])
+
+    def tick(self):
+        try:
+            c = self.cpu()
+            mem = {}
+            with open("/proc/meminfo") as f:
+                for line in f:
+                    k, v = line.split(":")
+                    mem[k] = int(v.split()[0])
+            used_mem = 1 - mem["MemAvailable"] / mem["MemTotal"]
+            st = os.statvfs(os.path.expanduser("~"))
+            used_disk = 1 - st.f_bavail / st.f_blocks if st.f_blocks else 0
+            gb = 1024 * 1024
+            for key, frac, text in (
+                    ("Processor", c, f"{round(c * 100)} %"),
+                    ("Memory", used_mem, f"{(mem['MemTotal'] - mem['MemAvailable']) / gb:.1f} / "
+                                         f"{mem['MemTotal'] / gb:.1f} G" + ("o" if FR else "B")),
+                    ("Disk", used_disk, f"{round(used_disk * 100)} %")):
+                value, bar = self.rows[key]
+                value.set_text(text)
+                bar.set_value(max(0.0, min(1.0, frac)))
+        except (OSError, ValueError, KeyError, ZeroDivisionError):
+            pass
+        self.timer = GLib.timeout_add_seconds(3, self.tick)
+        return False
+
+
+WIDGETS = {w.kind: w for w in (ClockWidget, CalendarWidget, NotesWidget, MonitorWidget)}
+
+
+# ----------------------------------------------------------------- desktop
+class Desktop(Gtk.Window):
+    def __init__(self):
+        super().__init__(title="Kiwi Desktop")
+        GtkLayerShell.init_for_window(self)
+        GtkLayerShell.set_namespace(self, "kiwi-desktop")
+        GtkLayerShell.set_layer(self, GtkLayerShell.Layer.BOTTOM)
+        for e in (GtkLayerShell.Edge.TOP, GtkLayerShell.Edge.BOTTOM, GtkLayerShell.Edge.LEFT,
+                  GtkLayerShell.Edge.RIGHT):
+            GtkLayerShell.set_anchor(self, e, True)
+        GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.ON_DEMAND)
+        visual = self.get_screen().get_rgba_visual()
+        if visual:
+            self.set_visual(visual)
+        self.set_app_paintable(True)
+        self.connect("draw", self.on_draw)
+
+        self.css = Gtk.CssProvider()
+        Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), self.css,
+                                                 Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        self.back = Gtk.EventBox(visible_window=False, can_focus=True)
+        self.back.add_events(Gdk.EventMask.KEY_PRESS_MASK)
+        self.back.connect("button-press-event", self.on_background)
+        self.back.connect("key-press-event", self.on_key)
+        self.fixed = Gtk.Fixed()
+        self.back.add(self.fixed)
+        self.add(self.back)
+        self.back.drag_dest_set(Gtk.DestDefaults.ALL, [], Gdk.DragAction.MOVE | Gdk.DragAction.COPY)
+        self.back.drag_dest_add_uri_targets()
+        self.back.connect("drag-data-received", self.on_drop)
+
+        self.folder = desktop_dir()
+        self.icons = {}
+        self.widgets = []
+        self.selection = []
+        self.width = self.height = 0
+        self.refresh_id = 0
+        self.cfg = read_json(CONFIG, {})
+        first_run = not self.cfg
+        self.cfg.setdefault("icons_on", True)
+        self.cfg.setdefault("widgets_on", True)
+        self.cfg.setdefault("icons", {})
+        self.cfg.setdefault("widgets", [])
+        if first_run:
+            self.cfg["widgets"] = [{"id": "w1", "type": "clock", "x": 24, "y": 24},
+                                   {"id": "w2", "type": "calendar", "x": 24, "y": 152}]
+        self.apply_style()
+        self.monitors = []
+        self.watch(self.folder)
+        self.watch(os.path.join(TRASH, "files"), trash=True)
+        self.connect("size-allocate", self.on_size)
+
+    # ------------------------------------------------------------ helpers
+    def on_draw(self, _w, cr):
+        cr.set_operator(cairo.OPERATOR_CLEAR)      # the wallpaper (swaybg) shows through
+        cr.paint()
+        cr.set_operator(cairo.OPERATOR_OVER)
+        return False
+
+    def apply_style(self):
+        dark = appearance("KIWI_STYLE", "dark") != "light"
+        self.css.load_from_data(css(dark, appearance("KIWI_ACCENT", "blue")).encode())
+
+    def reload(self):
+        self.apply_style()
+        self.cfg.update({k: v for k, v in read_json(CONFIG, {}).items() if k in ("icons_on", "widgets_on")})
+        self.rebuild_widgets()
+        self.refresh()
+        return False
+
+    def grab_focus_on_click(self):
+        self.back.grab_focus()
+
+    def popup(self, menu, event):
+        menu.show_all()
+        menu.attach_to_widget(self, None)
+        menu.popup_at_pointer(event)
+
+    def watch(self, path, trash=False):
+        os.makedirs(path, exist_ok=True)
+        try:
+            mon = Gio.File.new_for_path(path).monitor_directory(Gio.FileMonitorFlags.WATCH_MOVES, None)
+        except GLib.Error:
+            return
+        if trash:
+            mon.connect("changed", lambda *_a: self.icons.get(TRASH_KEY) and self.icons[TRASH_KEY].set_icon())
+        else:
+            mon.connect("changed", lambda *_a: self.queue_refresh())
+        self.monitors.append(mon)
+
+    def queue_refresh(self):
+        if not self.refresh_id:
+            self.refresh_id = GLib.timeout_add(250, self.refresh)
+
+    def save(self):
+        try:
+            write_json(CONFIG, self.cfg)
+        except OSError:
+            pass
+
+    # ------------------------------------------------------------- layout
+    def dock_reserve(self):
+        cfg = read_json(DOCK_DEFAULTS, {})
+        cfg.update(read_json(DOCK_CONFIG, {}))
+        size = {"small": 40, "medium": 50, "large": 62}.get(cfg.get("size", "medium"), 50)
+        return cfg.get("position", "bottom"), size + 2 * 7 + 4 + 8 + 10
+
+    def grid_size(self):
+        pos, reserve = self.dock_reserve()
+        w = self.width - 2 * MARGIN - (reserve if pos in ("left", "right") else 0)
+        h = self.height - 2 * MARGIN - (reserve if pos == "bottom" else 0)
+        return max(1, w // CELL_W), max(1, h // CELL_H), pos, reserve
+
+    def cell_xy(self, col, row):
+        _cols, _rows, pos, reserve = self.grid_size()
+        right = self.width - MARGIN - (reserve if pos == "right" else 0)
+        return right - (col + 1) * CELL_W + 4, MARGIN + row * CELL_H
+
+    def cell_at(self, x, y):
+        cols, rows, pos, reserve = self.grid_size()
+        right = self.width - MARGIN - (reserve if pos == "right" else 0)
+        col = int((right - x) // CELL_W)
+        row = int((y - MARGIN) // CELL_H)
+        return max(0, min(cols - 1, col)), max(0, min(rows - 1, row))
+
+    def on_size(self, _w, alloc):
+        if (alloc.width, alloc.height) != (self.width, self.height):
+            self.width, self.height = alloc.width, alloc.height
+            GLib.idle_add(self.relayout)
+
+    def relayout(self):
+        self.refresh()
+        self.rebuild_widgets()
+        return False
+
+    def list_items(self):
+        items = [Item(trash=True)]
+        if not self.cfg.get("icons_on", True):
+            return items
+        try:
+            names = os.listdir(self.folder)
+        except OSError:
+            names = []
+        stems = {n[:-8] for n in names if n.endswith(".desktop")}
+        for n in sorted(names, key=lambda s: (not os.path.isdir(os.path.join(self.folder, s)), s.lower())):
+            if n.startswith(".") or n.endswith((".tmp", "~")):
+                continue
+            # Windows apps (Wine) put a .lnk next to the .desktop shortcut: show one
+            if n.lower().endswith(".lnk") and n[:-4] in stems:
+                continue
+            items.append(Item(os.path.join(self.folder, n)))
+        return items
+
+    def refresh(self):
+        self.refresh_id = 0
+        if not self.width:
+            return False
+        items = self.list_items()
+        keys = {it.key for it in items}
+        selected = {i.item.key for i in self.selection}
+        for key in list(self.icons):
+            self.icons.pop(key).destroy()
+        self.selection = []
+        pos = self.cfg["icons"]
+        for key in list(pos):
+            if key not in keys:
+                del pos[key]
+        cols, rows, _p, _r = self.grid_size()
+        used = set()
+        for it in items:
+            p = pos.get(it.key)
+            if p and 0 <= p[0] < cols and 0 <= p[1] < rows and tuple(p) not in used:
+                used.add(tuple(p))
+        for it in items:
+            p = pos.get(it.key)
+            if not (p and 0 <= p[0] < cols and 0 <= p[1] < rows):
+                p = self.free_cell(used, cols, rows)
+                pos[it.key] = list(p)
+                used.add(tuple(p))
+            icon = Icon(self, it)
+            self.icons[it.key] = icon
+            x, y = self.cell_xy(*pos[it.key])
+            self.fixed.put(icon, x, y)
+            icon.show_all()
+            if it.thumb:
+                GLib.idle_add(icon.load_thumb)
+            if it.key in selected:
+                self.selection.append(icon)
+                icon.set_selected(True)
+        self.save()
+        return False
+
+    def free_cell(self, used, cols, rows):
+        for c in range(cols):
+            for r in range(rows):
+                if (c, r) not in used:
+                    return c, r
+        return cols - 1, rows - 1
+
+    def clean_up(self):
+        self.cfg["icons"] = {}
+        self.refresh()
+
+    def place(self, keys, x, y):
+        """Put the icons for keys at the grid cell under (x, y), moving others out of the way."""
+        cols, rows, _p, _r = self.grid_size()
+        c, r = self.cell_at(x, y)
+        pos = self.cfg["icons"]
+        others = {tuple(v): k for k, v in pos.items() if k not in keys}
+        for key in keys:
+            while (c, r) in others and r < rows:
+                r += 1
+            if r >= rows:
+                c, r = min(c + 1, cols - 1), 0
+            pos[key] = [c, r]
+            others[(c, r)] = key
+            r += 1
+        self.refresh()
+
+    # ---------------------------------------------------------- selection
+    def select(self, icons):
+        for i in self.selection:
+            i.set_selected(False)
+        self.selection = list(icons)
+        for i in self.selection:
+            i.set_selected(True)
+
+    def toggle_select(self, icon):
+        if icon in self.selection:
+            self.selection.remove(icon)
+            icon.set_selected(False)
+        else:
+            self.selection.append(icon)
+            icon.set_selected(True)
+
+    def selected_paths(self):
+        return [i.item.path for i in self.selection if i.item.path]
+
+    # ------------------------------------------------------------ actions
+    def open_selection(self):
+        for icon in list(self.selection):
+            self.open_item(icon.item)
+
+    def open_item(self, it):
+        if it.trash:
+            spawn("kiwi-files", "--trash")
+        elif it.is_dir:
+            spawn("kiwi-files", it.path)
+        elif it.app:
+            mode = os.stat(it.path).st_mode
+            if not mode & stat.S_IXUSR:
+                if not self.ask(tr("Open this app?"),
+                                tr("“{name}” was not added from Launchpad. Only open it if you trust "
+                                   "where it came from.", name=it.name), tr("Allow and Open")):
+                    return
+                os.chmod(it.path, mode | stat.S_IXUSR)
+            try:
+                it.app.launch([], launch_context())
+            except GLib.Error:
+                pass
+        else:
+            try:
+                Gio.AppInfo.launch_default_for_uri(it.uri, launch_context())
+            except GLib.Error:
+                self.ask(tr("No app can open this file."), it.name, None)
+
+    def ask(self, title, text, action, destructive=False):
+        dlg = Gtk.MessageDialog(modal=True, message_type=Gtk.MessageType.QUESTION, text=title)
+        dlg.format_secondary_text(text)
+        if action:
+            dlg.add_button(tr("Cancel"), Gtk.ResponseType.CANCEL)
+            btn = dlg.add_button(action, Gtk.ResponseType.OK)
+            btn.get_style_context().add_class("destructive-action" if destructive else "suggested-action")
+        else:
+            dlg.add_button("OK", Gtk.ResponseType.OK)
+        ok = dlg.run() == Gtk.ResponseType.OK
+        dlg.destroy()
+        return ok
+
+    def trash_paths(self, paths):
+        failed = []
+        for p in paths:
+            try:
+                Gio.File.new_for_path(p).trash(None)
+            except GLib.Error:
+                failed.append(p)
+        if failed:
+            self.delete_paths(failed)
+
+    def delete_paths(self, paths):
+        if not paths:
+            return
+        names = ", ".join(os.path.basename(p) for p in paths[:5]) + ("…" if len(paths) > 5 else "")
+        if not self.ask(tr("Delete permanently?"), f"{names}\n\n{tr('This cannot be undone.')}",
+                        tr("Delete"), destructive=True):
+            return
+        for p in paths:
+            try:
+                if os.path.isdir(p) and not os.path.islink(p):
+                    shutil.rmtree(p)
+                else:
+                    os.unlink(p)
+            except OSError:
+                pass
+
+    def move_into(self, paths, folder):
+        """Move dropped files into folder (copy when they come from another drive)."""
+        try:
+            dev = os.stat(folder).st_dev
+        except OSError:
+            return []
+        done = []
+        for p in paths:
+            if not p or not os.path.lexists(p):
+                continue
+            if os.path.realpath(os.path.dirname(p)) == os.path.realpath(folder):
+                done.append(os.path.basename(p))
+                continue
+            dest = unique_path(folder, os.path.basename(p))
+            try:
+                if os.lstat(p).st_dev == dev:
+                    os.rename(p, dest)
+                elif os.path.isdir(p) and not os.path.islink(p):
+                    shutil.copytree(p, dest, symlinks=True)
+                else:
+                    shutil.copy2(p, dest)
+                done.append(os.path.basename(dest))
+            except OSError:
+                pass
+        return done
+
+    def new_folder(self):
+        path = unique_path(self.folder, tr("New Folder"))
+        try:
+            os.mkdir(path)
+        except OSError:
+            return
+        self.cfg["icons"].pop(os.path.basename(path), None)
+        self.refresh()
+        icon = self.icons.get(os.path.basename(path))
+        if icon:
+            self.select([icon])
+            self.rename(icon)
+
+    def new_document(self):
+        path = unique_path(self.folder, tr("Untitled") + ".txt")
+        try:
+            open(path, "x").close()
+        except OSError:
+            return
+        self.refresh()
+        icon = self.icons.get(os.path.basename(path))
+        if icon:
+            self.select([icon])
+            self.rename(icon)
+
+    def rename(self, icon):
+        it = icon.item
+        if not it.path or it.app:
+            return
+        pop = Gtk.Popover(relative_to=icon, position=Gtk.PositionType.BOTTOM)
+        box = Gtk.Box(spacing=6, margin=8)
+        entry = Gtk.Entry(text=it.key, width_chars=22, activates_default=True)
+        stem = os.path.splitext(it.key)[0] if not it.is_dir else it.key
+        btn = Gtk.Button(label=tr("Rename"), can_default=True)
+        btn.get_style_context().add_class("suggested-action")
+        err = Gtk.Label(xalign=0, no_show_all=True)
+        col = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+        box.add(entry)
+        box.add(btn)
+        col.add(box)
+        col.add(err)
+        col.set_margin_bottom(4)
+        pop.add(col)
+
+        def done(*_a):
+            name = entry.get_text().strip()
+            if not name or name == it.key:
+                pop.popdown()
+                return
+            if "/" in name or name in (".", ".."):
+                return
+            dest = os.path.join(self.folder, name)
+            if os.path.lexists(dest):
+                err.set_text(tr("A file with this name already exists."))
+                err.show()
+                return
+            try:
+                os.rename(it.path, dest)
+                self.cfg["icons"][name] = self.cfg["icons"].pop(it.key, [0, 0])
+                self.save()
+            except OSError:
+                pass
+            pop.popdown()
+
+        entry.connect("activate", done)
+        btn.connect("clicked", done)
+        pop.show_all()
+        btn.grab_default()
+        entry.grab_focus()
+        entry.select_region(0, len(stem))
+
+    # ----------------------------------------------------------- widgets
+    def rebuild_widgets(self):
+        for w in self.widgets:
+            w.destroy()
+        self.widgets = []
+        if not self.cfg.get("widgets_on", True) or not self.width:
+            return
+        for spec in self.cfg["widgets"]:
+            cls = WIDGETS.get(spec.get("type"))
+            if not cls:
+                continue
+            w = cls(self, spec)
+            self.widgets.append(w)
+            self.fixed.put(w, spec.get("x", 24), spec.get("y", 24))
+            w.show_all()
+            if isinstance(w, NotesWidget):
+                w.update_placeholder()
+
+    def clamp_widget(self, w, x, y):
+        aw, ah = w.get_allocated_width() or 240, w.get_allocated_height() or 120
+        return max(0, min(int(x), self.width - aw)), max(0, min(int(y), self.height - ah))
+
+    def add_widget(self, kind):
+        ids = {s.get("id") for s in self.cfg["widgets"]}
+        n = 1
+        while f"w{n}" in ids:
+            n += 1
+        x, y = self.free_spot(260, 230)
+        self.cfg["widgets"].append({"id": f"w{n}", "type": kind, "x": x, "y": y})
+        self.cfg["widgets_on"] = True
+        self.save()
+        self.rebuild_widgets()
+
+    def free_spot(self, w, h):
+        """Top-left corner of an empty area for a new widget, in columns from the left."""
+        rects = [(c.spec["x"], c.spec["y"], c.get_allocated_width(), c.get_allocated_height())
+                 for c in self.widgets]
+        cols, _rows, _pos, _res = self.grid_size()
+        icons_left = self.width - MARGIN - cols * CELL_W
+        x = 24
+        while x + w <= max(icons_left, 300):
+            y = 24
+            while y + h <= self.height - 24:
+                if not any(x < rx + rw + 16 and rx < x + w and y < ry + rh + 16 and ry < y + h
+                           for rx, ry, rw, rh in rects):
+                    return x, y
+                y += 8
+            x += 272
+        return 24, 24
+
+    def remove_widget(self, w):
+        self.cfg["widgets"] = [s for s in self.cfg["widgets"] if s is not w.spec]
+        if isinstance(w, NotesWidget):
+            w.stop()
+            try:
+                os.unlink(w.file)
+            except OSError:
+                pass
+        self.save()
+        self.rebuild_widgets()
+
+    # ------------------------------------------------------------- events
+    def on_background(self, _w, event):
+        src = Gtk.get_event_widget(event)
+        while src is not None and src is not self.back:
+            if isinstance(src, Widget):
+                return False  # the click belongs to a widget (e.g. typing in Notes)
+            src = src.get_parent()
+        self.grab_focus_on_click()
+        if event.type != Gdk.EventType.BUTTON_PRESS:
+            return True
+        self.select([])
+        if event.button == 3:
+            self.desktop_menu(event)
+        return True
+
+    def on_key(self, _w, event):
+        name = Gdk.keyval_name(event.keyval)
+        ctrl = event.state & Gdk.ModifierType.CONTROL_MASK
+        shift = event.state & Gdk.ModifierType.SHIFT_MASK
+        if name == "Delete":
+            paths = [p for p in self.selected_paths()]
+            if paths:
+                (self.delete_paths if shift else self.trash_paths)(paths)
+            return True
+        if name in ("Return", "KP_Enter"):
+            self.open_selection()
+            return True
+        if name == "F2" and len(self.selection) == 1:
+            self.rename(self.selection[0])
+            return True
+        if ctrl and name in ("a", "A"):
+            self.select([i for i in self.icons.values() if not i.item.trash])
+            return True
+        if name == "Escape":
+            self.select([])
+            return True
+        return False
+
+    def on_drop(self, _w, context, x, y, data, _info, time_):
+        src = Gtk.drag_get_source_widget(context)
+        if isinstance(src, Icon) and src.desk is self:
+            keys = [i.item.key for i in self.selection] or [src.item.key]
+            if src.item.key not in keys:
+                keys = [src.item.key]
+            Gtk.drag_finish(context, True, False, time_)
+            GLib.idle_add(lambda: self.place(keys, x, y) and False)
+            return
+        paths = [Gio.File.new_for_uri(u).get_path() for u in data.get_uris()]
+        names = self.move_into([p for p in paths if p], self.folder)
+        Gtk.drag_finish(context, bool(names), False, time_)
+        if names:
+            GLib.idle_add(lambda: self.place(names, x, y) and False)
+
+    # -------------------------------------------------------------- menus
+    def desktop_menu(self, event):
+        m = Gtk.Menu()
+
+        def add(menu, label, cb, *args):
+            mi = Gtk.MenuItem(label=label)
+            mi.connect("activate", lambda *_a: cb(*args))
+            menu.append(mi)
+            return mi
+
+        add(m, tr("New Folder"), self.new_folder)
+        add(m, tr("New Text Document"), self.new_document)
+        m.append(Gtk.SeparatorMenuItem())
+        sub = Gtk.Menu()
+        for kind, label in (("clock", "Clock"), ("calendar", "Calendar"), ("notes", "Notes"),
+                            ("monitor", "System Monitor")):
+            add(sub, tr(label), self.add_widget, kind)
+        wm = Gtk.MenuItem(label=tr("Add Widget"))
+        wm.set_submenu(sub)
+        m.append(wm)
+        add(m, tr("Clean Up"), self.clean_up)
+        m.append(Gtk.SeparatorMenuItem())
+        add(m, tr("Change Wallpaper…"), spawn, "kiwi-settings", "--page", "appearance")
+        add(m, tr("Desktop & Dock Settings…"), spawn, "kiwi-settings", "--page", "dock")
+        m.append(Gtk.SeparatorMenuItem())
+        add(m, tr("Launchpad"), spawn, "kiwi-menu")
+        add(m, tr("Files"), spawn, "kiwi-files")
+        add(m, tr("Terminal"), spawn, "foot", "--working-directory", self.folder)
+        if os.path.exists("/usr/bin/kiwi-tour"):
+            add(m, tr("Kiwi Tour"), spawn, "kiwi-tour")
+        m.append(Gtk.SeparatorMenuItem())
+        add(m, tr("Lock Screen"), spawn, "kiwi-lock")
+        self.popup(m, event)
+
+    def icon_menu(self, icon, event):
+        m = Gtk.Menu()
+
+        def add(label, cb, *args, sensitive=True):
+            mi = Gtk.MenuItem(label=label)
+            mi.set_sensitive(sensitive)
+            mi.connect("activate", lambda *_a: cb(*args))
+            m.append(mi)
+
+        it = icon.item
+        add(tr("Open"), self.open_selection)
+        if it.trash:
+            add(tr("Empty Trash"), spawn, "kiwi-files", "--empty-trash", sensitive=trash_full())
+        else:
+            if len(self.selection) == 1 and not it.app:
+                add(tr("Rename…"), self.rename, icon)
+            add(tr("Show in Files"), spawn, "kiwi-files", self.folder)
+            m.append(Gtk.SeparatorMenuItem())
+            add(tr("Remove from Desktop") if it.app and len(self.selection) == 1 else tr("Move to Trash"),
+                lambda: self.trash_paths(self.selected_paths()))
+        self.popup(m, event)
+
+
+def main():
+    try:
+        with open(PIDFILE) as f:
+            old = int(f.read().strip())
+        with open(f"/proc/{old}/cmdline", "rb") as f:
+            if b"kiwi-desktop" in f.read() and old != os.getpid():
+                os.kill(old, signal.SIGTERM)
+                time.sleep(0.3)
+    except (OSError, ValueError):
+        pass
+    with open(PIDFILE, "w") as f:
+        f.write(str(os.getpid()))
+    GLib.set_prgname("kiwi-desktop")
+    desk = Desktop()
+    desk.connect("destroy", Gtk.main_quit)
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, desk.reload)
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: Gtk.main_quit() or False)
+    desk.show_all()
+    Gtk.main()
+    for w in desk.widgets:
+        w.stop()
+
+
+if __name__ == "__main__":
+    main()

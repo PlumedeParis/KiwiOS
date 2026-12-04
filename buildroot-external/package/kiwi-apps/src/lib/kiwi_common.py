@@ -105,6 +105,12 @@ _FR = {
     "Pink": "Rose", "Orange": "Orange", "Green": "Vert", "Graphite": "Graphite",
     "Add Picture…": "Ajouter une image…", "Choose a Picture": "Choisir une image",
     "Set as Wallpaper": "Définir comme fond d’écran", "Your picture": "Votre image",
+    "Files and apps on the desktop": "Fichiers et apps sur le Bureau",
+    "Shows what is in your Desktop folder.": "Affiche le contenu de votre dossier Bureau.",
+    "Widgets": "Widgets", "Right-click the desktop to add a clock, calendar, notes…":
+        "Clic droit sur le Bureau pour ajouter une horloge, un calendrier, des notes…",
+    "Desktop": "Bureau",
+    "Cosmic Cliffs": "Falaises cosmiques", "Milky Way": "Voie lactée", "Aurora": "Aurore", "Lagoon": "Lagon",
     "Status": "État", "Volume": "Volume", "Create": "Créer",
     "Connected": "Connecté", "Not connected": "Non connecté", "Wired": "Filaire",
     "IP address": "Adresse IP", "Gateway": "Passerelle", "DNS": "DNS", "Interface": "Interface",

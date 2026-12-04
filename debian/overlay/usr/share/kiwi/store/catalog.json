@@ -10,6 +10,12 @@
     {"id": "utilities", "en": "Utilities", "fr": "Utilitaires"}
   ],
   "apps": [
+    {"id": "windows-support", "name": "Windows App Support", "name_fr": "Applications Windows",
+     "category": "utilities", "source": "flathub", "ref": "org.winehq.Wine", "branch": "wow64-25.08",
+     "mask": ["org.winehq.Wine.mono-wow64", "org.winehq.Wine.gecko-wow64"],
+     "desktop": "org.kiwios.WindowsApps", "size": 400,
+     "en": "Run many Windows programs (.exe and .msi) with Wine. Double-click a Windows file to start it.",
+     "fr": "Lancez de nombreux programmes Windows (.exe et .msi) avec Wine. Double-cliquez sur un fichier Windows pour le démarrer."},
     {"id": "discord", "name": "Discord", "category": "internet", "source": "flathub",
      "ref": "com.discordapp.Discord", "desktop": "com.discordapp.Discord", "size": 380,
      "en": "Voice, video and text chat with friends and communities.",
