@@ -180,6 +180,15 @@ French); icons are in `/usr/share/kiwi/store/icons`. `store-helper` prints
 A Flathub entry may name a `branch` and `mask` patterns (refs Flatpak must
 never install, even as related refs in later updates).
 
+### Background maintenance (2.5.1)
+
+`apt-daily`, `apt-daily-upgrade`, `dpkg-db-backup` and `fstrim` run in
+`maintenance.slice` (`CPUWeight=1`, `IOWeight=1`, next to `user.slice` and
+`system.slice`) with `Nice=19`. While the desktop is busy they get about 1 %
+of the processor, and all of it when the computer is idle. A weight on the
+service alone is not enough: `system.slice` and `user.slice` share the
+processor equally. The update timers also wait 15 and 25 minutes after boot.
+
 ### Plugins (2.4)
 
 `kiwi-plugins` (as the user) finds installed plugins: official ones in

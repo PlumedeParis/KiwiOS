@@ -1,0 +1,9 @@
+# Kiwi OS: a low-priority group for background maintenance (automatic
+# updates, disk trim, package backups). It gets the processor and the disk
+# only when the desktop and your apps don't need them.
+[Unit]
+Description=Background maintenance (low priority)
+
+[Slice]
+CPUWeight=1
+IOWeight=1

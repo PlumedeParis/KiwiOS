@@ -4,6 +4,15 @@ All notable changes to Kiwi OS are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.5.1] - 2026-12-04
+
+### Fixed
+- The mouse and windows no longer stutter for a few minutes while
+  automatic updates run in the background (worst in a virtual machine).
+  Background maintenance (updates, disk trim, package backups) now runs in
+  a low-priority group: about 1 % of the processor while you use the
+  computer, all of it when the computer is idle.
+
 ## [2.5.0] - 2026-12-04
 
 Three new plugins in the Kiwi Store.
