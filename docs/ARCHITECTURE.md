@@ -180,6 +180,28 @@ French); icons are in `/usr/share/kiwi/store/icons`. `store-helper` prints
 A Flathub entry may name a `branch` and `mask` patterns (refs Flatpak must
 never install, even as related refs in later updates).
 
+### Stopping and removing in the Kiwi Store (2.6)
+
+The Store starts `store-helper` with a pipe on stdin and writes `cancel` to
+stop. The helper reports `CANCEL on|off`: on while downloading (its own
+downloads, `apt-get update`, apt before dpkg starts, Flatpak), off while
+dpkg changes the system, which is never interrupted: the helper stops at
+the next safe point instead. A stopped job prints `CANCELLED` and exits
+with code 3; a new plugin's folder is deleted and the packages it added are
+marked automatic. A removal prints `DONE` as soon as the app is gone and
+then runs `apt-get autoremove` or `flatpak uninstall --unused` still
+holding the helper's lock.
+
+### Game mode (2.6)
+
+`kiwi-dock` sees every window's state through wlr-foreign-toplevel. While
+the active window is full screen and is not a browser or video player, it
+registers itself with GameMode (`com.feralinteractive.GameMode`
+`RegisterGame`). `/etc/gamemode.ini` asks only for the performance governor
+and `split_lock_mitigate=0`; `/etc/polkit-1/rules.d/50-kiwi-gamemode.rules`
+allows those two helpers (through pkexec) for active local sessions only.
+labwc's `adaptiveSync` and `allowTearing` are set to `fullscreen`.
+
 ### Background maintenance (2.5.1)
 
 `apt-daily`, `apt-daily-upgrade`, `dpkg-db-backup` and `fstrim` run in

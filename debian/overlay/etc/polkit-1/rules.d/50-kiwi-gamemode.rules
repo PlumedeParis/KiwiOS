@@ -1,0 +1,13 @@
+/*
+ * Kiwi OS: GameMode (full speed while a game is full screen) may switch the
+ * processor's speed setting and the split-lock slowdown for whoever is
+ * sitting at the computer. Nothing else: the other GameMode helpers still
+ * need the "gamemode" group.
+ */
+polkit.addRule(function (action, subject) {
+    if ((action.id == "com.feralinteractive.GameMode.governor-helper" ||
+         action.id == "com.feralinteractive.GameMode.procsys-helper") &&
+        subject.local && subject.active) {
+        return polkit.Result.YES;
+    }
+});

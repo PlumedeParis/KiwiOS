@@ -13,7 +13,12 @@ installed or removed. A plugin's downloads are checked against the SHA-256 in
 the catalogue and go to /var/lib/kiwi/plugins/ID/. Progress is reported on stdout, one message per line:
     PROGRESS <0-100>
     STATUS <download|install|remove|update|refresh>
+    CANCEL <on|off>     whether stopping now is safe (off while packages are being installed)
+    DONE                the app is installed or removed: the Store can show it; cleanup may follow
+    CANCELLED           stopped by the user (exit code 3)
     ERROR <message>
+Writing "cancel" on stdin stops the operation at once while downloading, or at the next
+safe point (never while dpkg is installing or removing packages).
 """
 import fcntl
 import fnmatch
@@ -27,6 +32,7 @@ import os
 import re
 import subprocess
 import sys
+import threading
 import time
 
 CATALOG = "/usr/share/kiwi/store/catalog.json"
@@ -39,8 +45,49 @@ APT_OPTS = ["-y", "-q", "-o", "DPkg::Lock::Timeout=300", "-o", "Dpkg::Use-Pty=0"
             "-o", "Dpkg::Options::=--force-confdef", "-o", "Dpkg::Options::=--force-confold"]
 
 
+SAY_LOCK = threading.Lock()
+
+
 def say(*parts):
-    print(*parts, flush=True)
+    with SAY_LOCK:
+        print(*parts, flush=True)
+
+
+# ------------------------------------------------------------------------ stop
+CANCEL = threading.Event()
+RUNNING = {"proc": None, "safe": False}
+
+
+class Cancelled(Exception):
+    pass
+
+
+def cancellable(safe, proc=None):
+    """safe: stopping now cannot break anything (downloading). proc: the program to stop."""
+    if safe != RUNNING["safe"]:
+        say("CANCEL", "on" if safe else "off")
+    RUNNING["safe"], RUNNING["proc"] = safe, proc
+    if safe and CANCEL.is_set():
+        stop_running()
+
+
+def stop_running():
+    proc = RUNNING["proc"]
+    if proc and proc.poll() is None:
+        proc.terminate()
+
+
+def check_cancel():
+    if CANCEL.is_set():
+        raise Cancelled()
+
+
+def listen_for_cancel():
+    for line in sys.stdin:                # EOF (no Store attached) changes nothing
+        if line.strip() == "cancel":
+            CANCEL.set()
+            if RUNNING["safe"]:
+                stop_running()
 
 
 def fail(msg, code=1):
@@ -86,8 +133,14 @@ def apt_update(force=False, start=0, end=0):
         return
     say("STATUS", "refresh")
     say("PROGRESS", start)
-    r = subprocess.run(["apt-get", "update", "-q", "-o", "DPkg::Lock::Timeout=300"],
-                       env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    check_cancel()
+    proc = subprocess.Popen(["apt-get", "update", "-q", "-o", "DPkg::Lock::Timeout=300"],
+                            env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    cancellable(True, proc)
+    r = subprocess.CompletedProcess(proc.args, 0, None, proc.communicate()[1])
+    r.returncode = proc.returncode
+    cancellable(False)
+    check_cancel()
     if r.returncode != 0:
         fail("network: " + (r.stderr.strip().splitlines() or ["apt-get update failed"])[-1])
     # apt-get update exits 0 even when a server could not be reached (offline, for example)
@@ -123,7 +176,11 @@ def apt_run(args, start, end, missing_ok=False):
                             env=ENV, pass_fds=(write_fd,), stdout=subprocess.DEVNULL,
                             stderr=subprocess.PIPE, text=True)
     os.close(write_fd)
+    # until dpkg starts (resolving, downloading .deb files) stopping is safe
+    may_stop = args[0] in ("install", "full-upgrade")
+    cancellable(may_stop, proc)
     last = -1
+    stage = None
     with os.fdopen(read_fd) as status:
         for line in status:
             parts = line.split(":", 3)
@@ -134,18 +191,31 @@ def apt_run(args, start, end, missing_ok=False):
             except ValueError:
                 continue
             if parts[0] == "dlstatus":
-                say("STATUS", "download")
+                new = "download"
                 value = start + (end - start) * 0.5 * pct / 100
             elif parts[0] == "pmstatus":
-                say("STATUS", "install" if "remov" not in parts[3].lower() else "remove")
+                if RUNNING["safe"]:
+                    cancellable(False)       # dpkg is changing the system now: never interrupt it
+                removing = args[0] in ("purge", "remove", "autoremove") or "remov" in parts[3].lower()
+                new = "remove" if removing else "install"
                 value = start + (end - start) * (0.5 + 0.5 * pct / 100)
             else:
                 continue
+            if new != stage:
+                stage = new
+                say("STATUS", stage)
             if int(value) != last:
                 last = int(value)
                 say("PROGRESS", last)
     err = proc.stderr.read()
-    if proc.wait() != 0:
+    code = proc.wait()
+    stopped = RUNNING["safe"] and CANCEL.is_set()
+    cancellable(False)
+    if stopped and code != 0:
+        shutil.rmtree("/var/cache/apt/archives/partial", ignore_errors=True)
+        os.makedirs("/var/cache/apt/archives/partial", exist_ok=True)
+        raise Cancelled()
+    if code != 0:
         lines = [l for l in err.strip().splitlines() if l.startswith("E:")] or err.strip().splitlines()
         if missing_ok and any("Unable to locate package" in l for l in lines):
             raise PackageNotFound(lines[-1])
@@ -153,9 +223,11 @@ def apt_run(args, start, end, missing_ok=False):
 
 
 # ----------------------------------------------------------------------- flatpak
-def flatpak_run(args, start, end):
+def flatpak_run(args, start, end, may_stop=False):
+    check_cancel() if may_stop else None
     proc = subprocess.Popen(["flatpak", *args], env=ENV, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                             text=True, bufsize=1)
+    cancellable(may_stop, proc)
     last = -1
     tail = []
     buf = ""
@@ -177,7 +249,12 @@ def flatpak_run(args, start, end):
                 last = int(value)
                 say("STATUS", "download")
                 say("PROGRESS", last)
-    if proc.wait() != 0:
+    code = proc.wait()
+    stopped = RUNNING["safe"] and CANCEL.is_set()
+    cancellable(False)
+    if stopped and code != 0:
+        raise Cancelled()
+    if code != 0:
         fail(" ".join(tail[-2:]) or "flatpak failed")
 
 
@@ -210,6 +287,8 @@ def fetch(item, path, start, end):
     part = path + ".part"
     digest = hashlib.sha256()
     say("STATUS", "download")
+    check_cancel()
+    cancellable(True)
     try:
         # some download servers refuse Python's default User-Agent
         req = urllib.request.Request(item["url"], headers={"User-Agent": "KiwiOS-Store/" + kiwi_version()})
@@ -217,7 +296,9 @@ def fetch(item, path, start, end):
             total = int(r.headers.get("Content-Length") or item.get("bytes") or 0)
             done, last = 0, -1
             while True:
-                chunk = r.read(1 << 20)
+                if CANCEL.is_set():
+                    raise Cancelled()
+                chunk = r.read(1 << 18)
                 if not chunk:
                     break
                 out.write(chunk)
@@ -228,11 +309,13 @@ def fetch(item, path, start, end):
                     if value != last:
                         last = value
                         say("PROGRESS", value)
-    except OSError as e:
+    except (OSError, Cancelled) as e:
         try:
             os.remove(part)
         except OSError:
             pass
+        if isinstance(e, Cancelled) or CANCEL.is_set():
+            raise Cancelled()
         fail("network: " + str(e))
     if digest.hexdigest() != item["sha256"]:
         os.remove(part)
@@ -319,6 +402,7 @@ def install_plugin(plugin, choice):
         info = {}
     say("PROGRESS", 0)
     added = list(info.get("added_packages", []))
+    PLUGIN_JOB.update(state=state, was_installed=bool(info), added=added)
     packages = plugin.get("packages", [])
     if packages:
         r = subprocess.run(["dpkg-query", "-W", "-f=${Package} ${db:Status-Status}\n", *packages],
@@ -329,11 +413,13 @@ def install_plugin(plugin, choice):
             apt_update(start=0, end=5)
             apt_install(["--no-install-recommends", *missing], 5, 20)
             added += missing
+            check_cancel()
     items = plugin_downloads(plugin, choice)
     total = sum(i.get("bytes", 1) for i in items) or 1
     pos = 20.0
     os.makedirs(state, exist_ok=True)
     for item in items:
+        check_cancel()
         share = 79 * item.get("bytes", 1) / total
         target = safe_join(state, item["to"])
         if item.get("unpack"):
@@ -346,6 +432,7 @@ def install_plugin(plugin, choice):
                 done = False
             if not done:
                 fetch(item, archive, pos, pos + share)
+                check_cancel()
                 say("STATUS", "install")
                 unpack(archive, target, item)
                 os.remove(archive)          # keep the marker only: the unpacked folder is what counts
@@ -372,6 +459,24 @@ def install_plugin(plugin, choice):
     say("PROGRESS", 100)
 
 
+PLUGIN_JOB = {}
+
+
+def plugin_cancelled():
+    """A plugin install was stopped: a new plugin leaves nothing behind; a plugin that was already
+    installed (switching its AI model, say) keeps working with what it had."""
+    state, added = PLUGIN_JOB.get("state"), PLUGIN_JOB.get("added", [])
+    if not state:
+        return
+    if PLUGIN_JOB.get("was_installed"):
+        shutil.rmtree(os.path.join(state, ".downloads"), ignore_errors=True)
+    else:
+        shutil.rmtree(state, ignore_errors=True)
+        if added:      # removed with the next clean-up of unneeded packages
+            subprocess.run(["apt-mark", "auto", *added], env=ENV,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
 def remove_plugin(plugin):
     say("STATUS", "remove")
     say("PROGRESS", 0)
@@ -382,11 +487,12 @@ def remove_plugin(plugin):
     except (OSError, ValueError):
         added = []
     shutil.rmtree(state, ignore_errors=True)
+    say("PROGRESS", 100)
+    say("DONE")
     if added:
         # only what the plugin brought in, and only if nothing else needs it
         subprocess.run(["apt-mark", "auto", *added], env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        apt_run(["autoremove", "--purge"], 20, 100)
-    say("PROGRESS", 100)
+        background_cleanup(["apt-get", *APT_OPTS, "autoremove", "--purge"])
 
 
 # ----------------------------------------------------------------------- commands
@@ -406,24 +512,35 @@ def install(app):
         for pattern in app.get("mask", []):
             subprocess.run(["flatpak", "mask", "--system", pattern], env=ENV,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        flatpak_run(["install", "--system", "--noninteractive", "-y", "flathub", ref], 0, 100)
+        flatpak_run(["install", "--system", "--noninteractive", "-y", "flathub", ref], 0, 100, may_stop=True)
     say("PROGRESS", 100)
 
 
 def remove(app):
     say("STATUS", "remove")
     say("PROGRESS", 0)
+    # The app itself goes first and the Store shows it as removed (DONE); then the libraries or
+    # runtimes nothing needs any more are cleaned up quietly, still holding the lock, so the next
+    # operation simply waits for it.
     if app["source"] == "debian":
-        apt_run(["purge", *app["packages"]], 0, 70)
-        apt_run(["autoremove", "--purge"], 70, 100)
+        apt_run(["purge", *app["packages"]], 0, 100)
+        say("PROGRESS", 100)
+        say("DONE")
+        background_cleanup(["apt-get", *APT_OPTS, "autoremove", "--purge"])
     else:
-        flatpak_run(["uninstall", "--system", "--noninteractive", "-y", app["ref"]], 0, 80)
+        flatpak_run(["uninstall", "--system", "--noninteractive", "-y", "--no-related", app["ref"]], 0, 100)
+        say("PROGRESS", 100)
+        say("DONE")
         for pattern in app.get("mask", []):
             subprocess.run(["flatpak", "mask", "--system", "--remove", pattern], env=ENV,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        subprocess.run(["flatpak", "uninstall", "--system", "--unused", "--noninteractive", "-y"],
-                       env=ENV, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    say("PROGRESS", 100)
+        background_cleanup(["flatpak", "uninstall", "--system", "--unused", "--noninteractive", "-y"])
+
+
+def background_cleanup(cmd):
+    """Clean-up after the Store has been told DONE: errors here are not the user's problem."""
+    subprocess.run(cmd, env=ENV, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL)
 
 
 def update():
@@ -433,15 +550,30 @@ def update():
     apt_run(["autoremove", "--purge"], 70, 75)
     if subprocess.run(["flatpak", "list", "--system", "--app", "--columns=application"],
                       capture_output=True, text=True).stdout.strip():
-        flatpak_run(["update", "--system", "--noninteractive", "-y"], 75, 100)
+        flatpak_run(["update", "--system", "--noninteractive", "-y"], 75, 100, may_stop=True)
     say("PROGRESS", 100)
 
 
 def main():
     if os.geteuid() != 0:
         fail("must run as root")
+    threading.Thread(target=listen_for_cancel, daemon=True).start()
     lock = open(LOCK, "w")
     fcntl.flock(lock, fcntl.LOCK_EX)            # one operation at a time
+    try:
+        run_command()
+    except Cancelled:
+        cancellable(False)
+        plugin_cancelled()
+        if len(sys.argv) >= 2 and sys.argv[1] == "install" and len(sys.argv) == 3:
+            app = find_app(sys.argv[2])
+            if app["source"] == "flathub":       # a runtime downloaded before the app was stopped
+                background_cleanup(["flatpak", "uninstall", "--system", "--unused", "--noninteractive", "-y"])
+        say("CANCELLED")
+        sys.exit(3)
+
+
+def run_command():
     if len(sys.argv) == 3 and sys.argv[1] in ("install", "remove"):
         app = find_app(sys.argv[2])
         if sys.argv[1] == "install" and app.get("retired"):

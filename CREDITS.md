@@ -57,6 +57,12 @@ Cropped to 16:9 and resized to 3840x2160 and 1920x1080
 
 NASA, ESA and ESO do not endorse Kiwi OS.
 
+### Game mode (Kiwi OS 2.6)
+
+| Software | Licence | Source |
+|---|---|---|
+| [GameMode](https://github.com/FeralInteractive/gamemode) 1.8.2 (Feral Interactive) | BSD-3-Clause | Debian 13 package `gamemode` |
+
 ### Plugins (Kiwi OS 2.4)
 
 Downloaded by the Kiwi Store only when you install the plugin; not part of

@@ -6,7 +6,10 @@
   <core>
     <decoration>server</decoration>
     <gap>0</gap>
-    <adaptiveSync>no</adaptiveSync>
+    <!-- games: variable refresh rate (FreeSync, G-Sync compatible) and, if a
+         full-screen game asks for it, tearing for the lowest input lag -->
+    <adaptiveSync>fullscreen</adaptiveSync>
+    <allowTearing>fullscreen</allowTearing>
     <reuseOutputMode>yes</reuseOutputMode>
   </core>
 

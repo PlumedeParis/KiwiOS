@@ -32,6 +32,8 @@ file
 unzip
 zram-tools
 earlyoom          # closes the biggest app before memory runs out
+gamemode          # full processor speed while a game is full screen (turned on by the dock)
+pkexec            # lets GameMode change the processor speed (allowed by a narrow polkit rule)
 unattended-upgrades
 polkitd
 fasttrack-archive-keyring

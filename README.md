@@ -72,6 +72,14 @@ Kiwi OS comes in two editions:
   and **Network Usage**.
   Nothing is installed until you choose it. You can also make your own:
   [docs/PLUGINS.md](docs/PLUGINS.md).
+- **Game mode** (new in 2.6): when a game is full screen, the processor runs
+  at full speed and the split-lock slowdown is turned off
+  ([GameMode](https://github.com/FeralInteractive/gamemode)); full-screen
+  games also get variable refresh rate (FreeSync, G-Sync compatible) and,
+  if they ask, tearing for the lowest input lag. Background updates give way
+  to the desktop and your games.
+- **Kiwi Store**: a **Stop** button for downloads (new in 2.6) and faster
+  app removal.
 - **Light on resources**: no blur or GPU effects are required; the Dock and
   top bar sleep when nothing changes, and the desktop uses the GPU only when
   the virtual machine really has 3D acceleration.

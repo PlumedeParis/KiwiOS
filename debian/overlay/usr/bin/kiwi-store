@@ -35,6 +35,10 @@ T = {
     "Kiwi Store": "Kiwi Store", "All": "Tout", "Apps": "Applications", "Installed": "Installées", "Updates": "Mises à jour",
     "Search apps": "Rechercher des applications", "Install": "Installer", "Open": "Ouvrir", "Remove": "Supprimer",
     "Waiting…": "En attente…", "Downloading…": "Téléchargement…", "Installing…": "Installation…",
+    "Stop": "Arrêter", "Stopping…": "Arrêt…",
+    "Finishing the installation, then stopping…": "Fin de l’installation, puis arrêt…",
+    "Stopped. Nothing was left behind.": "Arrêté. Rien n’a été laissé sur l’ordinateur.",
+    "Updates stopped.": "Mises à jour arrêtées.",
     "Removing…": "Suppression…", "Checking for updates…": "Recherche des mises à jour…",
     "Updating…": "Mise à jour…", "Needs 3D acceleration": "Nécessite l’accélération 3D",
     "From Debian": "Depuis Debian", "From Flathub": "Depuis Flathub",
@@ -101,7 +105,6 @@ T = {
     "{size} download · needs {ram} GB of memory": "{size} à télécharger · demande {ram} Go de mémoire",
     "This computer has {ram} GB of memory: this size may be slow or not start.":
         "Cet ordinateur a {ram} Go de mémoire : cette taille risque d’être lente ou de ne pas démarrer.",
-    "Remove {name}?": "Supprimer {name} ?",
     "The plugin and everything it downloaded are removed.":
         "Le module et tout ce qu’il a téléchargé sont supprimés.",
     "Current: {choice}": "Actuel : {choice}",
@@ -237,12 +240,16 @@ class AppCard(Gtk.FlowBoxChild):
         self.remove_btn = Gtk.Button.new_from_icon_name("user-trash-symbolic", Gtk.IconSize.BUTTON)
         self.remove_btn.set_tooltip_text(t("Remove"))
         self.remove_btn.connect("clicked", lambda *_a: store.ask_remove(self))
-        for b in (self.install_btn, self.open_btn, self.remove_btn):
+        self.stop_btn = Gtk.Button(label=t("Stop"))
+        self.stop_btn.connect("clicked", lambda *_a: store.stop(self))
+        for b in (self.install_btn, self.open_btn, self.remove_btn, self.stop_btn):
             b.set_no_show_all(True)
             self.buttons.add(b)
         box.pack_end(self.buttons, False, False, 0)
         self.add(box)
         self.busy = False
+        self.action = None
+        self.stopping = False
 
     def matches(self, query):
         q = query.lower().strip()
@@ -256,6 +263,8 @@ class AppCard(Gtk.FlowBoxChild):
         self.open_btn.set_visible(not self.busy and installed)
         self.remove_btn.set_visible(not self.busy and installed)
         self.remove_btn.set_sensitive(admin)
+        self.stop_btn.set_visible(self.busy and self.action == "install")
+        self.stop_btn.set_sensitive(True)
         self.progress.set_visible(self.busy)
         if not self.busy:
             self.status.set_text("")
@@ -338,11 +347,15 @@ class PluginCard(Gtk.Box):
         self.change_btn.connect("clicked", lambda *_a: self.ask_install())
         self.remove_btn = Gtk.Button(label=t("Remove"))
         self.remove_btn.connect("clicked", lambda *_a: self.ask_remove())
-        for b in (self.install_btn, self.change_btn, self.remove_btn):
+        self.stop_btn = Gtk.Button(label=t("Stop"))
+        self.stop_btn.connect("clicked", lambda *_a: store.stop(self))
+        for b in (self.install_btn, self.change_btn, self.remove_btn, self.stop_btn):
             b.set_no_show_all(True)
             buttons.add(b)
         self.pack_end(buttons, False, False, 0)
         self.busy = False
+        self.action = None
+        self.stopping = False
         self.stage = None
         self.refresh()
 
@@ -381,6 +394,8 @@ class PluginCard(Gtk.Box):
         self.remove_btn.set_visible(not self.busy and self.installed)
         for b in (self.install_btn, self.change_btn, self.remove_btn):
             b.set_sensitive(admin)
+        self.stop_btn.set_visible(self.busy and self.action == "install")
+        self.stop_btn.set_sensitive(True)
         self.progress.set_visible(self.busy)
         self.status.set_visible(self.busy)
         if not self.busy:
@@ -454,6 +469,8 @@ class Store(Gtk.ApplicationWindow):
         self.admin = is_admin()
         self.jobs = []
         self.running = None
+        self.proc = None
+        self.can_stop = False
 
         hb = Gtk.HeaderBar(show_close_button=True)
         self.set_titlebar(hb)
@@ -706,6 +723,9 @@ class Store(Gtk.ApplicationWindow):
         self.update_bar = Gtk.ProgressBar(no_show_all=True, margin_top=8)
         self.update_bar.set_size_request(320, -1)
         box.add(self.update_bar)
+        self.update_stop = Gtk.Button(label=t("Stop"), halign=Gtk.Align.CENTER, margin_top=6, no_show_all=True)
+        self.update_stop.connect("clicked", lambda *_a: self.stop(None))
+        box.add(self.update_stop)
         self.update_status = dim("")
         self.update_status.set_halign(Gtk.Align.CENTER)
         box.add(self.update_status)
@@ -775,12 +795,16 @@ class Store(Gtk.ApplicationWindow):
             return
         if card:
             card.busy = True
+            card.action = action
+            card.stopping = False
             card.refresh(getattr(card, "installed", False))
             card.progress.set_fraction(0)
             card.status.set_text(t("Waiting…"))
         else:
             self.update_btn.set_sensitive(False)
             self.update_bar.show()
+            self.update_stop.show()
+            self.update_stop.set_sensitive(True)
             self.update_bar.set_fraction(0)
             self.update_status.set_text(t("Waiting…"))
         self.jobs.append((action, card))
@@ -797,19 +821,37 @@ class Store(Gtk.ApplicationWindow):
         args = card.helper_args(action) if hasattr(card, "helper_args") else [action, card.app["id"]] if card \
             else [action]
 
+        job = self.running
+
         def work():
-            proc = subprocess.Popen(HELPER + args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            proc = subprocess.Popen(HELPER + args, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                    stderr=subprocess.STDOUT, text=True)
+            self.proc = proc
             error = None
+            reported = False
             for line in proc.stdout:
                 kind, _, value = line.strip().partition(" ")
-                if kind in ("PROGRESS", "STATUS"):
+                if reported:
+                    continue                  # quiet clean-up after DONE
+                if kind in ("PROGRESS", "STATUS", "CANCEL"):
                     GLib.idle_add(self.on_message, card, action, kind, value)
+                elif kind == "DONE":
+                    # the app is gone (or there): show it now; the helper cleans up in the background
+                    # and the next job waits for it on the helper's lock
+                    reported = True
+                    GLib.idle_add(self.on_job_done, card, action, True, None, job)
+                elif kind == "CANCELLED":
+                    error = "CANCELLED"
                 elif kind == "ERROR":
                     error = value
                 elif line.strip():
                     error = error or line.strip()
             code = proc.wait()
-            GLib.idle_add(self.on_job_done, card, action, code == 0, error)
+            if not reported:
+                if code == 3 and error == "CANCELLED":
+                    GLib.idle_add(self.on_job_done, card, action, False, "CANCELLED", job)
+                else:
+                    GLib.idle_add(self.on_job_done, card, action, code == 0, error, job)
         threading.Thread(target=work, daemon=True).start()
         if card:
             self.pulse(card)
@@ -824,7 +866,39 @@ class Store(Gtk.ApplicationWindow):
             return True
         GLib.timeout_add(150, step)
 
+    def stop(self, card):
+        """Stop button: a waiting job leaves the queue; the running one is told to stop (the helper stops
+        at once while downloading, or after dpkg has finished, never in the middle)."""
+        for job in self.jobs:
+            if job[1] is card:
+                self.jobs.remove(job)
+                if card:
+                    card.busy = False
+                    card.refresh(getattr(card, "installed", False))
+                return
+        if not self.running or self.running[1] is not card or not self.proc:
+            return
+        try:
+            self.proc.stdin.write("cancel\n")
+            self.proc.stdin.flush()
+        except (OSError, ValueError):
+            pass
+        btn = card.stop_btn if card else self.update_stop
+        btn.set_sensitive(False)
+        if card:
+            card.stopping = True
+        (card.status if card else self.update_status).set_text(
+            t("Stopping…") if self.can_stop else t("Finishing the installation, then stopping…"))
+
     def on_message(self, card, action, kind, value):
+        if kind == "CANCEL":
+            self.can_stop = value == "on"
+            if card and card.stopping:
+                card.status.set_text(t("Stopping…") if self.can_stop
+                                     else t("Finishing the installation, then stopping…"))
+            return False
+        if card and card.stopping:
+            return False
         labels = {"download": t("Downloading…"), "install": t("Installing…"), "remove": t("Removing…"),
                   "refresh": t("Checking for updates…"), "update": t("Updating…")}
         bar = card.progress if card else self.update_bar
@@ -845,7 +919,27 @@ class Store(Gtk.ApplicationWindow):
             status.set_text(labels.get(value, ""))
         return False
 
-    def on_job_done(self, card, action, ok, error):
+    def on_job_done(self, card, action, ok, error, job=None):
+        if job is not None and job is not self.running:
+            return False                      # already reported
+        self.proc = None
+        self.can_stop = False
+        if error == "CANCELLED":
+            if card:
+                card.busy = False
+                card.stopping = False
+                card.stage = None
+                card.refresh(getattr(card, "installed", False))
+                card.status.set_visible(True)
+                card.status.set_text(t("Stopped. Nothing was left behind."))
+            else:
+                self.update_bar.hide()
+                self.update_stop.hide()
+                self.update_btn.set_sensitive(self.admin)
+                self.update_status.set_text(t("Updates stopped."))
+            self.running = None
+            self.next_job()
+            return False
         if isinstance(card, PluginCard):
             run_plugins("bar")             # add or remove its button in the top bar
             if ok and action == "install":
@@ -866,6 +960,7 @@ class Store(Gtk.ApplicationWindow):
                 message(self, title, detail)
         else:
             self.update_bar.hide()
+            self.update_stop.hide()
             self.update_btn.set_sensitive(self.admin)
             if ok:
                 os.makedirs(os.path.dirname(LAST_UPDATE), exist_ok=True)

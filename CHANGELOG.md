@@ -4,6 +4,35 @@ All notable changes to Kiwi OS are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.6.0] - 2026-12-04
+
+Smoother, lighter and better for games.
+
+### Added
+- Kiwi Store: a **Stop** button while an app, a plugin or the updates
+  download. Stopping is immediate while downloading and leaves nothing
+  behind; if packages are already being installed, the Store finishes that
+  safely first (it never interrupts it, which could break the system). A
+  waiting job can be stopped too.
+- Game mode: when a full-screen game is in front, the Dock turns on
+  GameMode (Feral Interactive): full processor speed and no split-lock
+  slowdown until the game leaves full screen. Full-screen browsers and video
+  players don't count, to save battery. A polkit rule lets only the person
+  at the computer change these two settings.
+- Full-screen games get variable refresh rate (adaptive sync) and, when
+  they ask for it, tearing (lowest input lag).
+
+### Changed
+- Removing an app is about twice as fast: the Store shows it as removed as
+  soon as the app is gone, and cleans up unneeded libraries or runtimes in
+  the background (the next job waits for it).
+
+### Fixed
+- Kiwi Store: a removal no longer shows "Installing…" while it runs.
+- Apps' requests (open a file, share the screen, dark mode) go straight to
+  the right portal, without warnings in the log.
+- A duplicate French translation in the Kiwi Store.
+
 ## [2.5.1] - 2026-12-04
 
 ### Fixed

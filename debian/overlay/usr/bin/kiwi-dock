@@ -29,7 +29,7 @@ gi.require_version("GtkLayerShell", "0.1")
 gi.require_version("PangoCairo", "1.0")
 from gi.repository import Gdk, GdkPixbuf, Gio, GLib, Gtk, GtkLayerShell, Pango, PangoCairo  # noqa: E402
 
-from kiwi_toplevel import Toplevels  # noqa: E402
+from kiwi_toplevel import ST_FULLSCREEN, Toplevels  # noqa: E402
 
 RUNTIME = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
 CONFIG = os.path.join(GLib.get_user_config_dir(), "kiwi", "dock.json")
@@ -321,6 +321,31 @@ class Dock(Gtk.Window):
 
     def on_windows(self):
         self.rebuild()
+        self.update_game_mode()
+
+    # ------------------------------------------------------------- game mode
+    # A full-screen window in front (a game) turns on GameMode (Feral Interactive): the processor
+    # runs at full speed until the window leaves full screen. Browsers and video players don't count,
+    # so a full-screen video does not waste the battery.
+    NOT_GAMES = ("firefox", "chromium", "brave", "google-chrome", "microsoft-edge", "librewolf", "vivaldi",
+                 "mpv", "vlc", "totem", "celluloid", "kodi", "io.github.celluloid", "org.gnome.totem",
+                 "org.videolan.vlc", "kiwi-view", "org.kiwios", "libreoffice", "evince", "papers")
+
+    def update_game_mode(self):
+        w = self.toplevels.active_window()
+        app = (w.app_id or "").lower() if w else ""
+        game = bool(w) and ST_FULLSCREEN in w.states and not any(n in app for n in self.NOT_GAMES)
+        if game == getattr(self, "game_mode", False):
+            return
+        self.game_mode = game
+        try:
+            bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+            bus.call("com.feralinteractive.GameMode", "/com/feralinteractive/GameMode",
+                     "com.feralinteractive.GameMode", "RegisterGame" if game else "UnregisterGame",
+                     GLib.Variant("(i)", (os.getpid(),)), GLib.VariantType("(i)"),
+                     Gio.DBusCallFlags.NONE, 5000, None, None, None)
+        except GLib.Error:
+            pass                       # GameMode not installed: nothing to do
 
     def update_active_name(self):
         name = tr("Desktop")
