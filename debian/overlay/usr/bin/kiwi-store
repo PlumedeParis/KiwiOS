@@ -24,7 +24,7 @@ HELPER = ["sudo", "-n", "/usr/libexec/kiwi/store-helper"]
 LAST_UPDATE = os.path.join(GLib.get_user_cache_dir(), "kiwi", "last-update")
 
 T = {
-    "Kiwi Store": "Kiwi Store", "Apps": "Applications", "Installed": "Installées", "Updates": "Mises à jour",
+    "Kiwi Store": "Kiwi Store", "All": "Tout", "Apps": "Applications", "Installed": "Installées", "Updates": "Mises à jour",
     "Search apps": "Rechercher des applications", "Install": "Installer", "Open": "Ouvrir", "Remove": "Supprimer",
     "Waiting…": "En attente…", "Downloading…": "Téléchargement…", "Installing…": "Installation…",
     "Removing…": "Suppression…", "Checking for updates…": "Recherche des mises à jour…",
@@ -143,6 +143,9 @@ CSS = """
 .store-meta { font-size: 12px; }
 .store-banner { background-color: alpha(@warning_color, 0.15); border-radius: 8px; padding: 10px 14px; }
 .store-hero { padding: 28px; }
+.store-chip { border-radius: 999px; padding: 4px 14px; }
+.store-chip:checked { background-image: none; background-color: @theme_selected_bg_color;
+                      color: @theme_selected_fg_color; border-color: @theme_selected_bg_color; }
 flowboxchild { padding: 0; background: transparent; }
 flowboxchild:selected { background: transparent; }
 """
@@ -156,7 +159,7 @@ class AppCard(Gtk.FlowBoxChild):
         self.summary = app["fr"] if is_french() else app["en"]
         box = Gtk.Box(spacing=14)
         box.get_style_context().add_class("store-card")
-        box.set_size_request(440, -1)
+        box.set_size_request(400, -1)
         icon = Gtk.Image()
         try:
             pb = GdkPixbuf.Pixbuf.new_from_file_at_scale(f"{STORE}/icons/{app['id']}.png", 56, 56, True)
@@ -174,12 +177,13 @@ class AppCard(Gtk.FlowBoxChild):
         s = dim(self.summary)
         s.set_lines(2)
         s.set_ellipsize(3)
-        s.set_max_width_chars(34)
+        s.set_max_width_chars(28)
         text.add(s)
         meta = (t("From Debian") if app["source"] == "debian" else t("From Flathub")) + "  ·  " + size_text(app["size"])
         if app.get("needs_3d"):
             meta += "  ·  " + t("Needs 3D acceleration")
         m = dim(meta)
+        m.set_max_width_chars(28)     # keep two cards side by side
         m.get_style_context().add_class("store-meta")
         text.add(m)
         self.status = dim("")
@@ -276,6 +280,19 @@ class Store(Gtk.ApplicationWindow):
             banner = dim(t("Only an administrator can install or remove apps."))
             banner.get_style_context().add_class("store-banner")
             col.add(banner)
+        # category buttons: "All" or one category at a time
+        self.category = None
+        chips = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, max_children_per_line=12,
+                            column_spacing=6, row_spacing=6, margin_bottom=4)
+        first = None
+        for cid, label in [(None, t("All"))] + [(c["id"], c["fr"] if is_french() else c["en"])
+                                                 for c in self.catalog["categories"]]:
+            b = Gtk.RadioButton(label=label, group=first, draw_indicator=False)
+            b.get_style_context().add_class("store-chip")
+            b.connect("toggled", self.on_category, cid)
+            first = first or b
+            chips.add(b)
+        col.add(chips)
         self.sections = []
         for cat in self.catalog["categories"]:
             apps = [a for a in self.catalog["apps"] if a["category"] == cat["id"] and not a.get("retired")]
@@ -284,7 +301,7 @@ class Store(Gtk.ApplicationWindow):
             title = heading(cat["fr"] if is_french() else cat["en"], "title-2")
             title.set_margin_top(14)
             flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, column_spacing=12, row_spacing=12,
-                               min_children_per_line=1, max_children_per_line=1, homogeneous=True)
+                               min_children_per_line=2, max_children_per_line=2, homogeneous=True)
             for a in apps:
                 card = AppCard(self, a)
                 self.cards[a["id"]] = card
@@ -292,7 +309,7 @@ class Store(Gtk.ApplicationWindow):
             flow.set_filter_func(lambda c: c.matches(self.search.get_text()))
             col.add(title)
             col.add(flow)
-            self.sections.append((title, flow, apps))
+            self.sections.append((title, flow, apps, cat["id"]))
         # retired apps are no longer offered, but stay removable from "Installed"
         for a in self.catalog["apps"]:
             if a.get("retired"):
@@ -311,13 +328,18 @@ class Store(Gtk.ApplicationWindow):
     def apply_filter(self):
         q = self.search.get_text()
         any_shown = False
-        for title, flow, apps in self.sections:
-            shown = any(self.cards[a["id"]].matches(q) for a in apps)
+        for title, flow, apps, cid in self.sections:
+            shown = self.category in (None, cid) and any(self.cards[a["id"]].matches(q) for a in apps)
             title.set_visible(shown)
             flow.set_visible(shown)
             flow.invalidate_filter()
             any_shown |= shown
         self.no_match.set_visible(not any_shown)
+
+    def on_category(self, button, cid):
+        if button.get_active():
+            self.category = cid
+            self.apply_filter()
 
     def page_installed(self):
         sw = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)

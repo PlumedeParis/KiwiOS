@@ -10,7 +10,7 @@ computer, Windows and your files are not changed.
 ## What you need
 
 - [VirtualBox](https://www.virtualbox.org) 7.0 or later
-- `kiwios-2.1.0-x86_64.iso` (about 500 MB)
+- `kiwios-2.2.0-x86_64.iso` (about 500 MB)
 - 4 GB of free memory and about 30 GB of free disk space on your computer
 
 ## 1. Create the virtual machine
@@ -20,7 +20,7 @@ In VirtualBox, click **New**:
 | | |
 |---|---|
 | Name | `Kiwi OS` |
-| ISO Image | choose `kiwios-2.1.0-x86_64.iso` |
+| ISO Image | choose `kiwios-2.2.0-x86_64.iso` |
 | Type / Version | **Linux** / **Debian (64-bit)** |
 | Skip Unattended Installation | **ticked** (Kiwi OS has its own installer) |
 | Base Memory | **4096 MB** (2048 MB minimum) |
@@ -140,7 +140,25 @@ Inside Kiwi OS:
   **Magnification** on slow PCs.
 - Prefer the dark **Flow** wallpaper or a plain one; very large pictures as
   wallpaper use more memory.
-- Install only the apps you use: each Flatpak app adds hundreds of MB.
+- Install only the apps you use. Apps marked *From Debian* in the Store are
+  smaller (they share libraries with the system); *From Flathub* apps bring
+  their own libraries and the first one can add 300-900 MB.
+- Games marked *Needs 3D acceleration* (SuperTuxKart, Luanti, Neverball,
+  Stellarium, Godot...) need 3D acceleration in VirtualBox to be playable;
+  2D games (SuperTux, Wesnoth, OpenTTD, Mindustry, Pixel Wheels...) run
+  without it.
+
+What Kiwi OS already does for you (nothing to set):
+
+- Compressed memory (zram) as swap, tuned so the desktop stays responsive
+  when memory gets full.
+- If memory really runs out, the biggest web tab or app is closed before the
+  whole desktop freezes (earlyoom); the desktop itself is never closed.
+- Update checks never run during startup; the system log is kept small;
+  shutdown never waits more than 15 seconds for a stuck program.
+- Firefox unloads unused tabs when memory is low and uses fewer processes.
+- The top bar follows network changes without running a script every few
+  seconds; the Kiwi apps are compiled ahead of time so they open faster.
 - Restart Kiwi OS from time to time after updates.
 
 To remove Kiwi OS, delete the virtual machine in VirtualBox (*Remove → Delete

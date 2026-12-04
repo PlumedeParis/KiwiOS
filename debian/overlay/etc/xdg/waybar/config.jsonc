@@ -11,7 +11,7 @@
   "modules-center": [],
   "modules-right": [
     "custom/kbd",
-    "custom/network",
+    "network",
     "custom/volume",
     "custom/control",
     "clock"
@@ -38,17 +38,22 @@
     "tooltip": false,
     "on-click": "kiwi-settings --page keyboard"
   },
-  "custom/network": {
-    "exec": "kiwi-network-status",
-    "return-type": "json",
-    "interval": 5,
-    "format": "{}",
+  "network": {
+    "interval": 60,
+    "format-ethernet": "󰀃",
+    "format-wifi": "󰀁",
+    "format-linked": "󰀃",
+    "format-disconnected": "󰀄",
+    "format-disabled": "󰀄",
+    "tooltip-format-ethernet": "{ifname}  {ipaddr}",
+    "tooltip-format-wifi": "{essid}  {ipaddr}",
+    "tooltip-format-disconnected": "",
     "on-click": "kiwi-control"
   },
   "custom/volume": {
     "exec": "kiwi-volume status",
     "return-type": "json",
-    "interval": 30,
+    "interval": 60,
     "signal": 8,
     "format": "{}",
     "on-click": "kiwi-control",

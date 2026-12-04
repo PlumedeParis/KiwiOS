@@ -4,6 +4,54 @@ All notable changes to Kiwi OS are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.2.0] - 2026-12-04
+
+More apps and games in the Kiwi Store, and a faster, smoother system.
+
+### Added
+- Kiwi Store: 44 new apps and games (68 in total) and a new Learning
+  category.
+  - Internet: Signal, Brave, Zoom, Slack.
+  - Music & Video: FreeTube, OBS Studio, Rhythmbox, Shortwave, HandBrake.
+  - Graphics: Shotwell, Pinta.
+  - Office: ONLYOFFICE, Obsidian, Foliate.
+  - Learning: GCompris, Tux Paint, Stellarium, KTouch, Anki, GeoGebra.
+  - Development: Thonny, Geany, Godot Engine.
+  - Utilities: KeePassXC, Bitwarden, Disk Usage Analyzer, BleachBit.
+  - Games: SuperTux, SuperTuxKart, Luanti, Battle for Wesnoth, OpenTTD,
+    Hedgewars, Frozen Bubble, Pingus, Neverball, Chess (with the Stockfish
+    engine), Sudoku, Quadrapassel, Teeworlds, Mindustry, OpenRA, Shattered
+    Pixel Dungeon, Pixel Wheels.
+- Kiwi Store: category buttons (All, Internet, Music & Video...) and apps in
+  two columns.
+
+### Changed
+- Performance: swap in compressed memory is used earlier and read faster;
+  big file copies no longer freeze the desktop; folder information stays
+  cached longer.
+- earlyoom closes the biggest app or web tab when memory is about to run
+  out, instead of letting the whole desktop freeze.
+- Startup: update checks and the package-list backup no longer run while
+  the computer starts; the "wait for network" and LVM disk-check services
+  are turned off.
+- Shutdown never waits more than 15 seconds for a stuck program.
+- The system log is limited to 64 MB.
+- Firefox unloads unused tabs when memory is low, uses 4 content processes
+  and saves the session less often.
+- Top bar: the network icon follows network changes as they happen, instead
+  of running a script every 5 seconds; the volume fallback check runs every
+  minute instead of every 30 seconds.
+- The Kiwi apps are compiled ahead of time, so they open faster.
+- New installs mount the disk with `noatime` (fewer writes).
+- Kiwi Store: several GNOME apps and games (Mines, Solitaire, File Roller...)
+  are installed without optional extras they do not need; Mines now takes
+  34 MB instead of about 600 MB. Download sizes shown in the Store were
+  measured again.
+
+### Fixed
+- Dock: games whose window does not name its app (Java games such as Pixel
+  Wheels) now show their own icon instead of a generic one.
+
 ## [2.1.0] - 2026-12-03
 
 Kiwi OS 2 gets a new "glass" desktop, inspired by modern desktop systems but

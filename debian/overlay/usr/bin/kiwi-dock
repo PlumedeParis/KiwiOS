@@ -143,7 +143,7 @@ class Item:
         return self.key
 
 
-def find_app(app_id):
+def find_app(app_id, title=""):
     """Desktop entry for a window's app_id (several naming conventions exist)."""
     if not app_id:
         return None, app_id
@@ -160,6 +160,12 @@ def find_app(app_id):
         exe = os.path.basename((info.get_commandline() or "").split(" ")[0]).lower()
         if wm == low or exe == low:
             return info, info.get_id()[:-8]
+    # some games (Java, SDL under Xwayland) give no useful app_id, but their
+    # window title is the app's name
+    if title:
+        for info in Gio.AppInfo.get_all():
+            if info.should_show() and info.get_name() == title:
+                return info, info.get_id()[:-8]
     return None, app_id
 
 
@@ -296,7 +302,7 @@ class Dock(Gtk.Window):
         for w in windows:
             if w.app_id in ("kiwi-dock", "") and not w.title:
                 continue
-            info, key = find_app(w.app_id)
+            info, key = find_app(w.app_id, w.title)
             it = by_key.get(key)
             if it is None:
                 it = get("app", key, info)

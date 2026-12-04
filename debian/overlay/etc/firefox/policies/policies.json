@@ -49,7 +49,11 @@
       "datareporting.policy.dataSubmissionPolicyBypassNotification": { "Value": true, "Status": "locked" },
       "privacy.globalprivacycontrol.enabled": { "Value": true, "Status": "default" },
       "media.hardwaremediakeys.enabled": { "Value": true, "Status": "default" },
-      "widget.gtk.overlay-scrollbars.enabled": { "Value": true, "Status": "default" }
+      "widget.gtk.overlay-scrollbars.enabled": { "Value": true, "Status": "default" },
+      "browser.tabs.unloadOnLowMemory": { "Value": true, "Status": "default" },
+      "browser.sessionstore.interval": { "Value": 60000, "Status": "default" },
+      "dom.ipc.processCount": { "Value": 4, "Status": "default" },
+      "browser.cache.disk.capacity": { "Value": 262144, "Status": "default" }
     }
   }
 }

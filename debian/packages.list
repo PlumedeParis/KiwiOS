@@ -31,6 +31,7 @@ wget
 file
 unzip
 zram-tools
+earlyoom          # closes the biggest app before memory runs out
 unattended-upgrades
 polkitd
 fasttrack-archive-keyring

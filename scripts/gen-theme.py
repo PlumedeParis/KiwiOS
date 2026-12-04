@@ -894,7 +894,7 @@ tooltip label {{ color: {r['fg']}; }}
 .modules-left {{ margin-left: 8px; }}
 .modules-right {{ margin-right: 8px; }}
 
-#image.kiwi, #custom-app, #custom-kbd, #custom-network, #custom-volume, #custom-control, #clock {{
+#image.kiwi, #custom-app, #custom-kbd, #network, #custom-volume, #custom-control, #clock {{
   padding: 0 9px;
   margin: 3px 1px;
   border-radius: 7px;
@@ -902,31 +902,41 @@ tooltip label {{ color: {r['fg']}; }}
   transition: background-color 150ms ease;
 }}
 #image.kiwi {{ padding: 0 10px; }}
-#image.kiwi:hover, #custom-kbd:hover, #custom-network:hover, #custom-volume:hover,
+#image.kiwi:hover, #custom-kbd:hover, #network:hover, #custom-volume:hover,
 #custom-control:hover, #clock:hover {{ background: {hover}; }}
 #custom-app {{ font-weight: 700; padding-left: 6px; }}
-#custom-network, #custom-volume, #custom-control {{ font-family: "Kiwi Icons", "{TYPE['ui']}"; font-size: 15px; }}
+#network, #custom-volume, #custom-control {{ font-family: "Kiwi Icons", "{TYPE['ui']}"; font-size: 15px; }}
 #custom-kbd {{ font-size: 11px; font-weight: 700; }}
 #clock {{ font-weight: 500; padding: 0 10px; }}
-#custom-network.disconnected, #custom-volume.muted {{ opacity: 0.6; }}
+#network.disconnected, #custom-volume.muted {{ opacity: 0.6; }}
 """
 
 
 def waybar_config_glass():
+    icon = {}
+    with open(os.path.join(ROOT, "buildroot-external/overlay/usr/share/kiwi/theme/icons.sh"), encoding="utf-8") as f:
+        for line in f:
+            if line.startswith("KIWI_ICON_"):
+                k, _, v = line.strip().partition("=")
+                icon[k[len("KIWI_ICON_"):]] = v.strip("'")
     cfg = {
         "layer": "top", "position": "top", "height": 30, "spacing": 0,
         "modules-left": ["image#kiwi", "custom/app"],
         "modules-center": [],
-        "modules-right": ["custom/kbd", "custom/network", "custom/volume", "custom/control", "clock"],
+        "modules-right": ["custom/kbd", "network", "custom/volume", "custom/control", "clock"],
         "image#kiwi": {"exec": "kiwi-pin logo", "size": 16, "on-click": "kiwi-control system",
                        "tooltip": False},
         "custom/app": {"exec": "kiwi-pin active", "interval": "once", "signal": 10, "format": "{}",
                        "tooltip": False, "on-click": "kiwi-control system"},
         "custom/kbd": {"exec": "kiwi-kbd-indicator", "interval": "once", "signal": 9,
                        "format": "{}", "tooltip": False, "on-click": "kiwi-settings --page keyboard"},
-        "custom/network": {"exec": "kiwi-network-status", "return-type": "json", "interval": 5,
-                           "format": "{}", "on-click": "kiwi-control"},
-        "custom/volume": {"exec": "kiwi-volume status", "return-type": "json", "interval": 30, "signal": 8,
+        # built-in module: follows the kernel's network events, no script every few seconds
+        "network": {"interval": 60, "format-ethernet": icon["ETHERNET_PORT"], "format-wifi": icon["WIFI"],
+                    "format-linked": icon["ETHERNET_PORT"], "format-disconnected": icon["UNPLUG"],
+                    "format-disabled": icon["UNPLUG"], "tooltip-format-ethernet": "{ifname}  {ipaddr}",
+                    "tooltip-format-wifi": "{essid}  {ipaddr}", "tooltip-format-disconnected": "",
+                    "on-click": "kiwi-control"},
+        "custom/volume": {"exec": "kiwi-volume status", "return-type": "json", "interval": 60, "signal": 8,
                           "format": "{}", "on-click": "kiwi-control", "on-scroll-up": "kiwi-volume up",
                           "on-scroll-down": "kiwi-volume down"},
         "custom/control": {"exec": "kiwi-pin control-icon", "interval": "once", "format": "{}",

@@ -193,7 +193,7 @@ class Installer:
             return _run(["blkid", "-s", "UUID", "-o", "value", dev]).stdout.strip()
         with open(os.path.join(TARGET, "etc/fstab"), "w") as f:
             f.write("# <file system>  <mount point>  <type>  <options>  <dump>  <pass>\n"
-                    f"UUID={uuid(self.root)}  /          ext4  errors=remount-ro  0  1\n"
+                    f"UUID={uuid(self.root)}  /          ext4  noatime,errors=remount-ro  0  1\n"
                     f"UUID={uuid(self.efi)}  /boot/efi  vfat  umask=0077         0  1\n")
         with open(os.path.join(TARGET, "etc/hostname"), "w") as f:
             f.write(self.hostname + "\n")

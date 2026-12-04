@@ -33,12 +33,19 @@ Kiwi OS comes in two editions:
   from the Kiwi menu (top left) or the login screen.
 - **Firefox** with DuckDuckGo, uBlock Origin, strict tracking protection, no
   telemetry or sponsored content, and Private windows.
-- **Kiwi Store.** 25 hand-picked apps in 7 categories (Discord, Telegram,
-  Spotify, VLC, LibreOffice, GIMP, VS Code...), and small free games: Freedoom
-  (Doom), Trigger Rally, 2048, Mines, Solitaire. Install, open and remove them in one click, with progress; install
-  all updates from the Updates tab. Apps come from Debian and Flathub. The
-  Store checks free disk space first and warns when a game needs 3D
-  acceleration that is turned off.
+- **Kiwi Store.** 68 hand-picked apps and games in 8 categories, with
+  category buttons and search. Apps: Discord, Signal, Telegram, Brave,
+  Chromium, Zoom, Slack, Thunderbird, Spotify, VLC, OBS Studio, FreeTube,
+  LibreOffice, ONLYOFFICE, Obsidian, GIMP, Krita, Blender, VS Code, Godot,
+  KeePassXC, Bitwarden... Learning: GCompris, Tux Paint, Stellarium, KTouch,
+  Anki, GeoGebra. Games: SuperTuxKart, SuperTux, Luanti, Battle for Wesnoth,
+  OpenTTD, Mindustry, OpenRA, Shattered Pixel Dungeon, Hedgewars, Pixel
+  Wheels, Neverball, Frozen Bubble, Pingus, Teeworlds, Freedoom, Chess,
+  Sudoku, Solitaire and more. Install, open and remove them in one click,
+  with progress; install all updates from the Updates tab. Apps come from
+  Debian (small, they share libraries) and Flathub (bigger, for apps Debian
+  does not have). The Store checks free disk space first and warns when a
+  game needs 3D acceleration that is turned off.
 - **Automatic security updates** (can be turned off during the first start).
 - **The Kiwi glass desktop** (new in 2.1): a translucent top bar with the
   Kiwi menu, the active app and a Control Center; a floating Dock with

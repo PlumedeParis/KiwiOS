@@ -179,6 +179,8 @@ done
 # the first-run screens of the live edition are replaced by kiwi-oobe
 rm -f /usr/share/applications/org.kiwios.Setup.desktop
 find /usr/lib/kiwi -name '__pycache__' -prune -exec rm -rf {} +
+# compile the Kiwi apps once now, so they do not do it at every start
+python3 -m compileall -q /usr/lib/kiwi >/dev/null
 
 # Debian's default .bashrc with the Kiwi prompt
 cat >> /etc/skel/.bashrc <<'EOF'
@@ -201,6 +203,16 @@ systemctl mask getty@tty1.service >/dev/null
 sed -i 's/^managed=false/managed=true/' /etc/NetworkManager/NetworkManager.conf
 : > /etc/network/interfaces 2>/dev/null || true
 printf 'ALGO=zstd\nPERCENT=50\n' > /etc/default/zramswap
+# nothing on the desktop needs the network before it starts
+systemctl disable NetworkManager-wait-online.service >/dev/null 2>&1 || true
+# disk checks for LVM volumes, which Kiwi OS does not use
+systemctl disable e2scrub_reap.service e2scrub_all.timer >/dev/null 2>&1 || true
+# when memory is really full, close the biggest web tab or app before the
+# whole desktop freezes (never the desktop itself)
+cat > /etc/default/earlyoom <<'EOT'
+EARLYOOM_ARGS="-r 0 -m 4 -s 10 -n --avoid ^(labwc|greetd|kiwi-greeter|waybar|Xwayland|pipewire|wireplumber|kiwi-dock|systemd)$ --prefer ^(Isolated|Web.Content|chromium|chrome|electron)"
+EOT
+systemctl enable earlyoom.service >/dev/null
 
 # ------------------------------------------------------------------ apps setup
 step "Firefox"
