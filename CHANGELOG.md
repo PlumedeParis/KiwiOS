@@ -4,6 +4,38 @@ All notable changes to Kiwi OS are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.10.0] - 2026-12-05
+
+Polish: a Notification Center, smoother details everywhere, and fixes.
+
+### Added
+- **Notification Center** in the Control Center: your recent notifications
+  (app icon, title, text). Close one with its ×, or all of them with
+  **Clear**.
+- **Battery** in the Control Center on laptops: charge, and time left or
+  "Charging".
+- **A soft sound for notifications** (off in Do Not Disturb, and when system
+  sounds are turned off in Settings > Sound).
+- **Settings search**: type in the box at the top of the sidebar (or just
+  start typing) to see only the pages that talk about it, for example
+  "volume" or "fond d'écran". Accents do not matter.
+- **Wallpaper crossfade**: a new wallpaper fades in over the old one, and
+  at login the wallpaper fades in from black. *Reduce motion* turns it off.
+- **Dock**: drag a kept app along the Dock to change the order.
+- Smoother buttons, switches, check boxes, sliders and text fields in every
+  app: colours and focus rings change gently (140–180 ms) instead of
+  jumping. Scroll bars are a thin line until the mouse comes near.
+
+### Fixed
+- **The desktop disappeared after the second appearance change** in a
+  session (style, accent or wallpaper): its icons and widgets were gone
+  until the next login.
+- **The top bar could be missing after login** on slow computers: it was
+  stopped by a refresh signal sent while it was still starting. Plugins now
+  wait until the bar is ready, and the bar comes back by itself if it stops.
+- Changing the wallpaper no longer shows a black screen for a moment.
+- The High Contrast theme had three invalid lines (window shadows).
+
 ## [2.9.0] - 2026-12-05
 
 Real full screen, and a steady mouse in games.

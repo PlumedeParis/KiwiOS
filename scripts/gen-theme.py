@@ -141,7 +141,7 @@ def gtk_css(v):
     border_w = "2px" if hc else "1px"
     rs, rm, rl, rxl = (f"{RADIUS[k]}px" for k in ("sm", "md", "lg", "xl"))
     fast = f"{MOTION['fast-ms']}ms {MOTION['easing']}"
-    shadow = "none" if hc else f"0 2px 10px {rgba('#000000', 0.28 if v == 'dark' else 0.12)}"
+    shadow = "0 0 0 0 transparent" if hc else f"0 2px 10px {rgba('#000000', 0.28 if v == 'dark' else 0.12)}"
     slider_bg = "#FFFFFF" if v != "highcontrast" else "#000000"
     return f"""/* Kiwi GTK 3 theme ({v}). {GENERATED} */
 @import url("resource:///org/gtk/libgtk/theme/Adwaita/{base}");
@@ -785,6 +785,9 @@ osd.window-switcher.item.active.border.width: 2
 """
 
 
+EASE = "cubic-bezier(0.2, 0, 0, 1)"   # ease-out used by every Kiwi transition
+
+
 def gtk_css_glass(v):
     """GTK 3 theme for Kiwi OS 2: the shared theme plus rounder, softer surfaces
     and traffic-light title bar buttons."""
@@ -795,14 +798,14 @@ def gtk_css_glass(v):
     for k in ("chrome", "bg", "view", "surface", "surface-alt", "hover", "elevated", "border"):
         base = base.replace(roles(v)[k] + ";", r[k] + ";").replace(roles(v)[k] + " ", r[k] + " ")
     dark = v != "light"
-    shadow = "none" if hc else ("0 14px 36px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.25)" if dark
+    shadow = "0 0 0 0 transparent" if hc else ("0 14px 36px rgba(0, 0, 0, 0.45), 0 2px 6px rgba(0, 0, 0, 0.25)" if dark
                                 else "0 14px 36px rgba(20, 30, 50, 0.18), 0 2px 6px rgba(20, 30, 50, 0.10)")
     pop_shadow = "none" if hc else ("0 10px 28px rgba(0, 0, 0, 0.40)" if dark else "0 10px 28px rgba(20, 30, 50, 0.16)")
     idle = "#4A4E57" if dark else "#D2D5DB"
     glass = f"""
 /* ================= Kiwi OS 2 glass ================= */
 decoration {{ border-radius: 12px; box-shadow: {shadow}, 0 0 0 1px {rgba('#FFFFFF', 0.10) if dark else rgba('#000000', 0.10)}; }}
-decoration:backdrop {{ box-shadow: {'none' if hc else ('0 8px 22px rgba(0, 0, 0, 0.30)' if dark else '0 8px 22px rgba(20, 30, 50, 0.10)')}, 0 0 0 1px {rgba('#FFFFFF', 0.07) if dark else rgba('#000000', 0.08)}; }}
+decoration:backdrop {{ box-shadow: {'0 0 0 0 transparent' if hc else ('0 8px 22px rgba(0, 0, 0, 0.30)' if dark else '0 8px 22px rgba(20, 30, 50, 0.10)')}, 0 0 0 1px {rgba('#FFFFFF', 0.07) if dark else rgba('#000000', 0.08)}; }}
 .maximized decoration, .tiled decoration, .fullscreen decoration {{ border-radius: 0; }}
 headerbar, .titlebar:not(headerbar) {{ border-radius: 12px 12px 0 0; min-height: 46px; background-color: {r['chrome']};
   box-shadow: inset 0 1px {rgba('#FFFFFF', 0.06) if dark else rgba('#FFFFFF', 0.9)}; }}
@@ -857,8 +860,28 @@ scale slider {{ min-width: 18px; min-height: 18px; border-radius: 50%; box-shado
 scale trough, progressbar trough {{ border-radius: 6px; min-height: 5px; }}
 check {{ border-radius: 5px; }}
 
-/* thin overlay scrollbars */
+/* thin overlay scrollbars: a hairline until the pointer comes near */
 scrollbar slider {{ min-width: 7px; min-height: 7px; border-radius: 8px; }}
+scrollbar.overlay-indicator:not(.dragging):not(.hovering) slider {{ min-width: 4px; min-height: 4px; }}
+
+/* motion: one timing for every control (GTK turns transitions off with Reduce motion) */
+button, modelbutton, menuitem, row, entry, spinbutton, check, radio, notebook tab, link,
+combobox button, stacksidebar row, placessidebar row, scale slider, expander {{
+  transition: background-color 140ms {EASE}, color 140ms {EASE}, border-color 140ms {EASE},
+              box-shadow 160ms {EASE}, opacity 140ms {EASE}; }}
+scrollbar slider {{ transition: background-color 150ms {EASE}, min-width 150ms {EASE}, min-height 150ms {EASE}; }}
+switch {{ transition: background-color 180ms {EASE}, border-color 180ms {EASE}; }}
+switch slider {{ transition: box-shadow 160ms {EASE}; }}
+switch:active slider {{ box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35); }}
+scale slider:hover {{ box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35), 0 0 0 4px {rgba(r['accent'], 0.18)}; }}
+scale slider:active {{ box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35), 0 0 0 6px {rgba(r['accent'], 0.25)}; }}
+check:checked, radio:checked {{ box-shadow: 0 1px 2px {rgba(r['accent'], 0.40)}; }}
+button:focus:not(:hover):not(.titlebutton):not(.flat), check:focus, radio:focus, switch:focus {{
+  box-shadow: 0 0 0 3px {rgba(r['accent'], 0.30)}; }}
+entry {{ border-radius: 8px; }}
+entry:focus {{ transition: border-color 120ms {EASE}, box-shadow 120ms {EASE}; }}
+progressbar progress {{ border-radius: 6px; }}
+spinner {{ color: {r['accent']}; }}
 """
     if hc:
         glass = glass.replace("rgba(0, 0, 0, 0.62)", "#000000")
@@ -983,6 +1006,9 @@ background-color={r['elevated']}F2
 text-color={r['fg']}
 border-color={r['border'] if not hc else '#FFFFFF'}
 progress-color=over {r['accent']}
+max-history=30
+# a soft chime (kiwi-sound skips it when system sounds are off or muted)
+on-notify=exec kiwi-sound play notify
 
 [urgency=critical]
 default-timeout=0
@@ -990,6 +1016,7 @@ border-color={r['error']}
 
 [mode=do-not-disturb]
 invisible=1
+on-notify=none
 """
 
 

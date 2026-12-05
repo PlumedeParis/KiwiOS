@@ -178,5 +178,25 @@ scale slider { min-width: 18px; min-height: 18px; border-radius: 50%; box-shadow
 scale trough, progressbar trough { border-radius: 6px; min-height: 5px; }
 check { border-radius: 5px; }
 
-/* thin overlay scrollbars */
+/* thin overlay scrollbars: a hairline until the pointer comes near */
 scrollbar slider { min-width: 7px; min-height: 7px; border-radius: 8px; }
+scrollbar.overlay-indicator:not(.dragging):not(.hovering) slider { min-width: 4px; min-height: 4px; }
+
+/* motion: one timing for every control (GTK turns transitions off with Reduce motion) */
+button, modelbutton, menuitem, row, entry, spinbutton, check, radio, notebook tab, link,
+combobox button, stacksidebar row, placessidebar row, scale slider, expander {
+  transition: background-color 140ms cubic-bezier(0.2, 0, 0, 1), color 140ms cubic-bezier(0.2, 0, 0, 1), border-color 140ms cubic-bezier(0.2, 0, 0, 1),
+              box-shadow 160ms cubic-bezier(0.2, 0, 0, 1), opacity 140ms cubic-bezier(0.2, 0, 0, 1); }
+scrollbar slider { transition: background-color 150ms cubic-bezier(0.2, 0, 0, 1), min-width 150ms cubic-bezier(0.2, 0, 0, 1), min-height 150ms cubic-bezier(0.2, 0, 0, 1); }
+switch { transition: background-color 180ms cubic-bezier(0.2, 0, 0, 1), border-color 180ms cubic-bezier(0.2, 0, 0, 1); }
+switch slider { transition: box-shadow 160ms cubic-bezier(0.2, 0, 0, 1); }
+switch:active slider { box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35); }
+scale slider:hover { box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35), 0 0 0 4px rgba(53, 102, 235, 0.18); }
+scale slider:active { box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35), 0 0 0 6px rgba(53, 102, 235, 0.25); }
+check:checked, radio:checked { box-shadow: 0 1px 2px rgba(53, 102, 235, 0.4); }
+button:focus:not(:hover):not(.titlebutton):not(.flat), check:focus, radio:focus, switch:focus {
+  box-shadow: 0 0 0 3px rgba(53, 102, 235, 0.3); }
+entry { border-radius: 8px; }
+entry:focus { transition: border-color 120ms cubic-bezier(0.2, 0, 0, 1), box-shadow 120ms cubic-bezier(0.2, 0, 0, 1); }
+progressbar progress { border-radius: 6px; }
+spinner { color: #3566EB; }

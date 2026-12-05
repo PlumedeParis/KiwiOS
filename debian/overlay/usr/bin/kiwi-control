@@ -4,7 +4,8 @@
 
     kiwi-control            Control Center: network, Do Not Disturb, dark style,
                             screenshot, volume, brightness (when there is a screen
-                            light to control), lock, settings
+                            light to control), battery (when there is one), recent
+                            notifications, lock, settings
     kiwi-control system     Kiwi menu: About, Settings, Store, Restart, Shut Down...
 
 Running it again closes the panel; a click anywhere else or Escape closes it too.
@@ -20,6 +21,7 @@ import sys
 sys.path.insert(0, "/usr/lib/kiwi")
 import gi  # noqa: E402
 
+from gi.repository import Gio  # noqa: E402
 from kiwi_common import Gdk, GLib, Gtk, add_css, avatar, power_command  # noqa: E402
 
 gi.require_version("GtkLayerShell", "0.1")
@@ -28,6 +30,7 @@ from gi.repository import GtkLayerShell  # noqa: E402
 RUNTIME = os.environ.get("XDG_RUNTIME_DIR", "/tmp")
 PIDFILE = os.path.join(RUNTIME, "kiwi-control.pid")
 APPEARANCE = os.path.join(GLib.get_user_config_dir(), "kiwi", "appearance.conf")
+CLEARED = os.path.join(RUNTIME, "kiwi-notifications-cleared")
 FR = os.environ.get("LANG", "").startswith("fr")
 
 T = {"Network": "Réseau", "Connected": "Connecté", "Offline": "Hors ligne", "Off": "Désactivé",
@@ -41,7 +44,10 @@ T = {"Network": "Réseau", "Connected": "Connecté", "Offline": "Hors ligne", "O
      "Log out now?": "Fermer la session maintenant ?",
      "Open apps will be closed.": "Les applications ouvertes seront fermées.",
      "Cancel": "Annuler", "Restart": "Redémarrer", "Shut Down": "Éteindre", "Log Out": "Se déconnecter",
-     "Appearance": "Apparence", "Notifications": "Notifications"}
+     "Appearance": "Apparence", "Notifications": "Notifications", "Clear": "Effacer",
+     "No new notifications": "Aucune nouvelle notification", "Battery": "Batterie",
+     "Charging": "En charge", "Fully charged": "Chargée", "%d min left": "%d min restantes",
+     "%d h %02d left": "%d h %02d restantes", "Dismiss": "Fermer"}
 
 
 def tr(s):
@@ -105,6 +111,83 @@ def backlight():
         except (OSError, ValueError):
             continue
     return None
+
+
+def battery():
+    """(percent, state text, icon) of the laptop battery through UPower, or None."""
+    try:
+        dev = Gio.DBusProxy.new_for_bus_sync(Gio.BusType.SYSTEM, Gio.DBusProxyFlags.NONE, None,
+                                             "org.freedesktop.UPower",
+                                             "/org/freedesktop/UPower/devices/DisplayDevice",
+                                             "org.freedesktop.UPower.Device", None)
+        present = dev.get_cached_property("IsPresent")
+        kind = dev.get_cached_property("Type")
+        if not present or not present.unpack() or not kind or kind.unpack() != 2:
+            return None
+        pct = int(round(dev.get_cached_property("Percentage").unpack()))
+        state = dev.get_cached_property("State").unpack()      # 1 charging, 2 discharging, 4 full
+        icon = dev.get_cached_property("IconName").unpack() or "battery-symbolic"
+        if state == 1:
+            text = tr("Charging")
+        elif state == 4:
+            text = tr("Fully charged")
+        else:
+            left = dev.get_cached_property("TimeToEmpty").unpack() // 60
+            text = (tr("%d h %02d left") % divmod(left, 60) if left >= 60 else
+                    tr("%d min left") % left if left > 0 else "")
+        return pct, text, icon
+    except (GLib.Error, AttributeError, TypeError):
+        return None
+
+
+# ------------------------------------------------------------ notifications
+def mako(method, args=None):
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        res = bus.call_sync("org.freedesktop.Notifications", "/fr/emersion/Mako", "fr.emersion.Mako",
+                            method, args, None, Gio.DBusCallFlags.NONE, 800, None)
+        return res.unpack()[0] if res and res.n_children() else None
+    except GLib.Error:
+        return None
+
+
+def mako_pid():
+    out = sh("pgrep", "-u", str(os.getuid()), "-x", "mako")
+    return out.split()[0] if out else ""
+
+
+def cleared():
+    """Notifications the person removed from the list: (watermark, ids). They belong
+    to this mako (ids start again from 1 when it restarts)."""
+    try:
+        pid, mark, *ids = open(CLEARED).read().split()
+        if pid == mako_pid():
+            return int(mark), {int(i) for i in ids}
+    except (OSError, ValueError):
+        pass
+    return 0, set()
+
+
+def save_cleared(mark, ids):
+    try:
+        with open(CLEARED, "w") as f:
+            f.write(" ".join([mako_pid() or "0", str(mark)] + [str(i) for i in sorted(ids) if i > mark]))
+    except OSError:
+        pass
+
+
+def recent_notifications(limit=6):
+    """On-screen and earlier notifications, newest first."""
+    mark, hidden = cleared()
+    seen, out = set(), []
+    for n in (mako("ListNotifications") or []) + (mako("ListHistory") or []):
+        nid = n.get("id", 0)
+        if nid in seen or nid <= mark or nid in hidden:
+            continue
+        seen.add(nid)
+        out.append(n)
+    out.sort(key=lambda n: n.get("id", 0), reverse=True)
+    return out[:limit]
 
 
 # --------------------------------------------------------------------- panel
@@ -295,6 +378,35 @@ class Panel(Gtk.Window):
             title.get_style_context().add_class("kiwi-t")
             p.add(self.card(title, row))
 
+        # battery: only when there is one (laptops)
+        bat = battery()
+        if bat:
+            pct, text, icon = bat
+            row = Gtk.Box(spacing=8)
+            row.pack_start(self.icon(icon, 16), False, False, 6)
+            t = Gtk.Label(label=tr("Battery"), xalign=0)
+            t.get_style_context().add_class("kiwi-t")
+            row.pack_start(t, False, False, 0)
+            sub = Gtk.Label(label=text, xalign=0, ellipsize=3)
+            sub.get_style_context().add_class("kiwi-s")
+            row.pack_start(sub, True, True, 0)
+            row.pack_end(Gtk.Label(label=f"{pct} %" if FR else f"{pct}%"), False, False, 0)
+            p.add(self.card(row))
+
+        # notification center: what arrived recently
+        self.notes = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        head = Gtk.Box(spacing=8)
+        t = Gtk.Label(label=tr("Notifications"), xalign=0)
+        t.get_style_context().add_class("kiwi-t")
+        head.pack_start(t, True, True, 0)
+        self.clear_btn = Gtk.Button(label=tr("Clear"))
+        self.clear_btn.get_style_context().add_class("kiwi-link")
+        self.clear_btn.connect("clicked", lambda *_a: self.clear_notifications())
+        head.pack_end(self.clear_btn, False, False, 0)
+        self.notes_card = self.card(head, self.notes)
+        p.add(self.notes_card)
+        self.fill_notifications()
+
         # bottom row
         bottom = Gtk.Box(spacing=10, homogeneous=True)
         for icon, label, cb in (("system-lock-screen-symbolic", tr("Lock"), lambda: self.run("kiwi-lock")),
@@ -304,7 +416,73 @@ class Panel(Gtk.Window):
             bottom.pack_start(self.square(icon, label, False, cb), True, True, 0)
         p.add(bottom)
 
+    def fill_notifications(self):
+        for child in self.notes.get_children():
+            child.destroy()
+        items = recent_notifications()
+        self.note_ids = [n.get("id", 0) for n in items]
+        self.clear_btn.set_visible(bool(items))
+        self.clear_btn.set_no_show_all(not items)
+        if not items:
+            empty = Gtk.Label(label=tr("No new notifications"), xalign=0)
+            empty.get_style_context().add_class("kiwi-s")
+            empty.set_margin_top(2)
+            self.notes.add(empty)
+        for n in items:
+            self.notes.add(self.note_row(n))
+        self.notes.show_all()
+
+    def note_row(self, n):
+        row = Gtk.Box(spacing=10)
+        row.get_style_context().add_class("kiwi-note")
+        app = n.get("app-name", "")
+        icon = n.get("app-icon", "")
+        names = [x for x in (icon, n.get("desktop-entry", ""), app.lower().replace(" ", "-"),
+                             "preferences-system-notifications") if x and not x.startswith("/")]
+        gicon = (Gio.FileIcon.new(Gio.File.new_for_path(icon)) if icon.startswith("/")
+                 else Gio.ThemedIcon.new_from_names(names))
+        img = Gtk.Image.new_from_gicon(gicon, Gtk.IconSize.DND)
+        img.set_pixel_size(28)
+        img.set_valign(Gtk.Align.START)
+        row.pack_start(img, False, False, 0)
+        text = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        title = Gtk.Label(label=n.get("summary", "") or app, xalign=0, ellipsize=3, max_width_chars=26)
+        title.get_style_context().add_class("kiwi-nt")
+        text.add(title)
+        body = " ".join(n.get("body", "").split())
+        if body:
+            b = Gtk.Label(label=body, xalign=0, wrap=True, lines=2, ellipsize=3, max_width_chars=30)
+            b.get_style_context().add_class("kiwi-s")
+            text.add(b)
+        row.pack_start(text, True, True, 0)
+        x = Gtk.Button()
+        x.get_style_context().add_class("kiwi-mini")
+        x.get_style_context().add_class("kiwi-note-x")
+        x.set_tooltip_text(tr("Dismiss"))
+        x.set_valign(Gtk.Align.START)
+        x.add(self.icon("window-close-symbolic", 12))
+        x.connect("clicked", lambda *_a, i=n.get("id", 0): self.dismiss(i))
+        row.pack_end(x, False, False, 0)
+        return row
+
+    def dismiss(self, nid):
+        mark, ids = cleared()
+        ids.add(nid)
+        save_cleared(mark, ids)
+        # also take it off the screen if it is still showing
+        mako("DismissNotifications", GLib.Variant("(a{sv})", ({"id": GLib.Variant("u", nid)},)))
+        self.fill_notifications()
+
+    def clear_notifications(self):
+        top = max([n.get("id", 0) for n in (mako("ListNotifications") or []) + (mako("ListHistory") or [])]
+                  + [cleared()[0]])
+        save_cleared(top, set())
+        mako("DismissNotifications", GLib.Variant("(a{sv})", ({"all": GLib.Variant("b", True)},)))
+        self.fill_notifications()
+
     def refresh(self):
+        if [n.get("id", 0) for n in recent_notifications()] != self.note_ids:
+            self.fill_notifications()
         connected, enabled, label, kind = network_state()
         img, sub = self.net.parts
         sub.set_text(label)
@@ -456,6 +634,13 @@ window.kiwi-scrim { background-color: transparent; }
 .kiwi-mini { background: none; border: none; padding: 4px; border-radius: 50%; }
 .kiwi-item { background: none; border: none; border-radius: 6px; padding: 5px 10px; font-weight: 400; }
 .kiwi-sep { margin: 5px 8px; min-height: 1px; }
+.kiwi-note { padding: 6px 2px; border-radius: 10px; }
+.kiwi-nt { font-weight: 600; font-size: 12px; }
+.kiwi-note-x { opacity: 0.45; min-width: 0; min-height: 0; }
+.kiwi-note:hover .kiwi-note-x, .kiwi-note-x:hover { opacity: 1; }
+.kiwi-link { background: none; border: none; box-shadow: none; padding: 0 4px; min-height: 0;
+  color: @accent_color; font-size: 12px; }
+.kiwi-link:hover { text-decoration: underline; }
 .kiwi-menu-panel { padding: 6px; border-radius: 12px; }
 scale trough { min-height: 22px; border-radius: 11px; }
 scale highlight { border-radius: 11px; min-height: 22px; }

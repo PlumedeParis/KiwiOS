@@ -2,7 +2,7 @@
 #
 # kiwi-sound - play a Kiwi OS system sound.
 #
-#   kiwi-sound play startup|login|alert|volume
+#   kiwi-sound play startup|login|alert|volume|notify
 #   kiwi-sound enable|disable        turn system sounds on or off
 #   kiwi-sound status                print "on" or "off"
 #

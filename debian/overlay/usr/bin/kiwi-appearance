@@ -9,6 +9,7 @@
 #   kiwi-appearance set accent blue|teal|purple|pink|orange|green|graphite
 #   kiwi-appearance set motion full|reduced
 #   kiwi-appearance get style|wallpaper|accent|motion
+#   kiwi-appearance swap-wallpaper  show the wallpaper again (new one first, then the old one stops)
 #
 # Settings are stored in ~/.config/kiwi/appearance.conf.
 #
@@ -140,14 +141,21 @@ reload() {
 	dock="${XDG_RUNTIME_DIR:-/tmp}/kiwi-dock.pid"
 	[ -r "$dock" ] && kill -USR1 "$(cat "$dock")" 2>/dev/null
 	desk="${XDG_RUNTIME_DIR:-/tmp}/kiwi-desktop.pid"
-	[ -r "$desk" ] && kill -USR1 "$(cat "$desk")" 2>/dev/null
-	pkill -x swaybg 2>/dev/null
+	# the desktop changes the wallpaper itself (with a short crossfade)
+	[ -r "$desk" ] && kill -USR1 "$(cat "$desk")" 2>/dev/null || swap_wallpaper
+}
+
+# start the new wallpaper first, then stop the old one: no black flash in between
+swap_wallpaper() {
+	old=$(pgrep -u "$(id -u)" -x swaybg)
 	setsid swaybg -m fill -c '#15181C' -i "$(wallpaper_file)" >/dev/null 2>&1 &
+	[ -n "$old" ] && (sleep 2; kill $old) >/dev/null 2>&1 &
 }
 
 case "$1" in
 	--init) write_files ;;
 	--wallpaper-file) wallpaper_file ;;
+	swap-wallpaper) swap_wallpaper ;;
 	get)
 		case "$2" in
 			style) echo "$KIWI_STYLE" ;;

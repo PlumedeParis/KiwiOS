@@ -268,6 +268,42 @@ rendering passes:
 * `layers.c`: when a layer surface unmaps, labwc updates the pointer focus,
   so the next click reaches the window below even without moving the mouse.
 
+### Polish (2.10)
+
+* **Motion**: `scripts/gen-theme.py` gives every GTK control the same
+  timing (140 ms colours, 160–180 ms shadows and switches, one easing curve
+  `cubic-bezier(0.2, 0, 0, 1)`). GTK turns all CSS transitions off when
+  `gtk-enable-animations=false`, which *Reduce motion* sets. Menus and
+  panels use 180 ms, windows 250–300 ms (labwc patch).
+* **Notification Center**: `kiwi-control` reads mako's D-Bus interface
+  (`fr.emersion.Mako.ListNotifications` / `ListHistory`, which include the
+  body text). mako keeps up to 30 notifications (`max-history`); it cannot
+  forget one, so the ones the person closes are remembered in
+  `$XDG_RUNTIME_DIR/kiwi-notifications-cleared` together with mako's pid
+  (ids start again from 1 when mako restarts).
+* **Notification sound**: mako `on-notify=exec kiwi-sound play notify`,
+  and `on-notify=none` in the `do-not-disturb` mode. `kiwi-sound` skips it
+  when system sounds are off or the output is muted.
+* **Battery**: UPower's `DisplayDevice` (only when `IsPresent` and of the
+  battery type), read once when the panel opens.
+* **Wallpaper crossfade**: `kiwi-desktop` owns the wallpaper change. It
+  opens a temporary window on the *background* layer (so it stays below the
+  icons) showing the old picture, fades to the new one in 450 ms, then
+  `kiwi-appearance swap-wallpaper` starts the new swaybg on top (same
+  picture) and stops the old one 2 seconds later; the window is then
+  destroyed. At login the same window fades from black. Nothing runs
+  between changes. `kiwi-appearance` does the plain swap itself when the
+  desktop is not running; autostart starts swaybg after 8 seconds if the
+  desktop did not.
+* **Top bar**: waybar ends if it gets a signal (`USR2`, `RTMIN+n`) before
+  it installs its handlers. `kiwi-plugins` now checks `SigCgt` in
+  `/proc/PID/status` first, and autostart restarts waybar (up to 5 times,
+  only while the Wayland socket exists). Its output is in
+  `$XDG_RUNTIME_DIR/waybar.log`.
+* **Settings search** (not in Lite): every page's text (labels, combo box
+  items) is collected the first time you search; pages that do not contain
+  all the typed words are hidden from the sidebar.
+
 ### Faster app starts (2.7)
 
 Python keeps compiled bytecode (`__pycache__`) only for imported modules,

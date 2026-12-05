@@ -87,6 +87,9 @@ Kiwi OS comes in two editions:
 - **Real full screen** (new in 2.9): the green window button or F11 fills
   the whole screen; touch the bottom of the screen for the Dock. Games keep a
   steady mouse (no more camera that keeps turning).
+- **Notification Center** (new in 2.10): recent notifications in the Control
+  Center, battery on laptops, Settings search, a wallpaper crossfade and
+  gentler buttons and switches everywhere.
 - **Light on resources**: no blur or GPU effects are required; the Dock and
   top bar sleep when nothing changes, and the desktop uses the GPU only when
   the virtual machine really has 3D acceleration.

@@ -42,7 +42,7 @@ headerbar:backdrop { background-color: #000000; color: #FFFFFF; }
 headerbar .title { font-weight: 600; }
 headerbar .subtitle { color: #C9CED4; font-size: 12px; }
 .maximized headerbar, .tiled headerbar { border-radius: 0; }
-decoration { border-radius: 8px 8px 0 0; box-shadow: none, 0 0 0 1px #FFFFFF; }
+decoration { border-radius: 8px 8px 0 0; box-shadow: 0 0 0 0 transparent, 0 0 0 1px #FFFFFF; }
 decoration:backdrop { box-shadow: 0 0 0 1px #FFFFFF; }
 headerbar button.titlebutton { min-width: 24px; min-height: 24px; padding: 2px; border-radius: 50%; color: #FFFFFF; }
 headerbar button.titlebutton:hover { background-color: #22272D; color: #FFFFFF; }
@@ -106,7 +106,7 @@ scale highlight, progressbar progress, levelbar block.filled { background-image:
 scale slider { background-image: none; background-color: #000000; border: 2px solid #FFFFFF; box-shadow: none; }
 
 /* ---- menus, popovers, tooltips ---- */
-menu, .menu, .context-menu, popover, popover.background { background-color: #000000; color: #FFFFFF; border: 2px solid #FFFFFF; border-radius: 8px; padding: 4px; box-shadow: none; }
+menu, .menu, .context-menu, popover, popover.background { background-color: #000000; color: #FFFFFF; border: 2px solid #FFFFFF; border-radius: 8px; padding: 4px; box-shadow: 0 0 0 0 transparent; }
 menuitem, modelbutton { padding: 6px 12px; border-radius: 4px; min-height: 18px; }
 menuitem:hover, modelbutton:hover { background-color: #8FB0FF; color: #000000; }
 tooltip, tooltip.background { background-color: #000000; color: #FFFFFF; border: 1px solid #FFFFFF; border-radius: 6px; box-shadow: none; }

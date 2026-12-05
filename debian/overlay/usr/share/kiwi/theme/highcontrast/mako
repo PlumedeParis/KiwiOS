@@ -15,6 +15,9 @@ background-color=#000000F2
 text-color=#FFFFFF
 border-color=#FFFFFF
 progress-color=over #8FB0FF
+max-history=30
+# a soft chime (kiwi-sound skips it when system sounds are off or muted)
+on-notify=exec kiwi-sound play notify
 
 [urgency=critical]
 default-timeout=0
@@ -22,3 +25,4 @@ border-color=#E5736F
 
 [mode=do-not-disturb]
 invisible=1
+on-notify=none

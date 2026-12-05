@@ -205,9 +205,28 @@ class Settings(Gtk.ApplicationWindow):
         sidebar = Gtk.StackSidebar(stack=self.stack)
         sidebar.set_size_request(200, -1)
         box = Gtk.Box()
-        box.pack_start(sidebar, False, False, 0)
+        side = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.search = None
+        if edition() != "lite":
+            # search: shows only the pages that mention the words typed
+            self.search = Gtk.SearchEntry(placeholder_text=_("Search settings"), margin_start=8, margin_end=8,
+                                          margin_top=8, margin_bottom=4)
+            self.search.connect("search-changed", self.on_search)
+            self.search.connect("activate", lambda *_a: self.stack.get_visible_child() and
+                                self.stack.get_visible_child().child_focus(Gtk.DirectionType.TAB_FORWARD))
+            side.pack_start(self.search, False, False, 0)
+            self.no_match = dim(_("No settings found"))
+            self.no_match.set_xalign(0.5)
+            self.no_match.set_margin_top(12)
+            side.set_size_request(200, -1)
+            self.no_match.set_no_show_all(True)
+            side.pack_start(self.no_match, False, False, 0)
+            self.connect("key-press-event", self.on_type)
+        side.pack_start(sidebar, True, True, 0)
+        box.pack_start(side, False, False, 0)
         box.pack_start(self.stack, True, True, 0)
         self.add(box)
+        self.page_text = {}
 
         pages = [("appearance", _("Appearance"), self.page_appearance)]
         if HAS_DOCK:
@@ -222,6 +241,46 @@ class Settings(Gtk.ApplicationWindow):
                 ("display", _("Display"), self.page_display),
                 ("about", _("About"), self.page_about)):
             self.stack.add_titled(builder(title), name, title)
+
+    @staticmethod
+    def plain(text):
+        import unicodedata
+        return "".join(c for c in unicodedata.normalize("NFD", text.lower()) if not unicodedata.combining(c))
+
+    def words_of(self, widget):
+        """Every piece of text a page shows (labels, buttons, switches' rows...)."""
+        out = []
+        if isinstance(widget, Gtk.Label):
+            out.append(widget.get_text())
+        elif isinstance(widget, Gtk.ComboBoxText):
+            model = widget.get_model()
+            out.extend(str(r[0]) for r in model if r[0])
+        if isinstance(widget, Gtk.Container):
+            widget.forall(lambda c: out.extend(self.words_of(c)))
+        return out
+
+    def on_search(self, entry):
+        query = self.plain(entry.get_text().strip())
+        hits = {}
+        for page in self.stack.get_children():
+            name = self.stack.child_get_property(page, "name")
+            if name not in self.page_text:
+                title = self.stack.child_get_property(page, "title") or ""
+                self.page_text[name] = self.plain(" ".join([title, name] + self.words_of(page)))
+            hits[page] = all(w in self.page_text[name] for w in query.split())
+        first = next((p for p, hit in hits.items() if hit), None)
+        # stay on the open page if it matches, otherwise go to the first page that does
+        if first is not None and not hits.get(self.stack.get_visible_child()):
+            self.stack.set_visible_child(first)
+        for page, hit in hits.items():
+            page.set_visible(hit)
+        self.no_match.set_visible(first is None)
+
+    def on_type(self, _w, event):
+        # typing anywhere (outside a text field) starts a search
+        if self.search and not isinstance(self.get_focus(), Gtk.Editable):
+            return self.search.handle_event(event)
+        return False
 
     def after_show(self):
         if START_PAGE and self.stack.get_child_by_name(START_PAGE):
@@ -512,7 +571,9 @@ class Settings(Gtk.ApplicationWindow):
         sounds.connect("notify::active",
                        lambda s, *_a: sh("kiwi-sound", "enable" if s.get_active() else "disable"))
         page.section(_("System sounds"),
-                     card(row(_("System sounds"), sounds, _("Play a sound at startup and for alerts."))))
+                     card(row(_("System sounds"), sounds,
+                              _("Play a sound at startup, for alerts and for notifications.")
+                              if edition() != "lite" else _("Play a sound at startup and for alerts."))))
         return page
 
     # ------------------------------------------------------------ display

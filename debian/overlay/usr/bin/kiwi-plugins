@@ -271,7 +271,21 @@ def write_bar():
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(cfg, f, ensure_ascii=False, indent=1)
     os.replace(tmp, BAR_FILE)
-    subprocess.run(["pkill", "-USR2", "-x", "waybar"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    signal_bar(signal.SIGUSR2)
+
+
+def signal_bar(sig):
+    """Send sig to the top bar, but only once it listens for it: a bar that is
+    still starting would be killed by the signal instead."""
+    for pid in subprocess.run(["pgrep", "-u", str(os.getuid()), "-x", "waybar"], capture_output=True,
+                              text=True).stdout.split():
+        try:
+            with open(f"/proc/{pid}/status") as f:
+                caught = next(int(line.split()[1], 16) for line in f if line.startswith("SigCgt:"))
+            if caught & (1 << (int(sig) - 1)):
+                os.kill(int(pid), sig)
+        except (OSError, ValueError, StopIteration):
+            pass
 
 
 def shell_quote(s):
@@ -285,8 +299,7 @@ def refresh(pid):
     except (OSError, ValueError):
         sig = None
     if sig:
-        subprocess.run(["pkill", f"-{signal.SIGRTMIN + sig}", "-x", "waybar"],
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        signal_bar(signal.SIGRTMIN + sig)
 
 
 def run(pid, action):

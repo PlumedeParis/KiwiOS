@@ -22,6 +22,7 @@ import os
 import shutil
 import signal
 import stat
+import subprocess
 import sys
 import time
 
@@ -599,6 +600,121 @@ class MonitorWidget(Widget):
 WIDGETS = {w.kind: w for w in (ClockWidget, CalendarWidget, NotesWidget, MonitorWidget)}
 
 
+# ------------------------------------------------------------ wallpaper fade
+def wallpaper_file():
+    try:
+        return subprocess.run(["kiwi-appearance", "--wallpaper-file"], capture_output=True, text=True,
+                              timeout=5).stdout.strip()
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def swaybg_running():
+    return subprocess.run(["pgrep", "-u", str(os.getuid()), "-x", "swaybg"],
+                          stdout=subprocess.DEVNULL).returncode == 0
+
+
+def fill_pixbuf(path, width, height):
+    """The picture scaled like swaybg -m fill (covers the screen, centred), or None."""
+    try:
+        info = GdkPixbuf.Pixbuf.get_file_info(path) if path and os.path.exists(path) else None
+        if not info or not info[0] or info[1] <= 0 or info[2] <= 0:
+            return None
+        scale = max(width / info[1], height / info[2])
+        return GdkPixbuf.Pixbuf.new_from_file_at_scale(path, int(info[1] * scale + 1), int(info[2] * scale + 1),
+                                                       True)
+    except GLib.Error:
+        return None
+
+
+class WallFade(Gtk.Window):
+    """A short crossfade from the old wallpaper (or black, at login) to the new one.
+
+    It is a temporary window on the wallpaper layer, so it stays below the desktop
+    icons: it shows the old picture (looks the same as before), fades to the new
+    one, then the real wallpaper (swaybg) starts on top of it showing the same
+    picture, and this window goes away. Nothing keeps running afterwards."""
+    FADE_MS = 450
+    current = None
+
+    @classmethod
+    def start(cls, old_path, new_path):
+        if cls.current:                      # a change during a fade: finish at once
+            cls.current.finish()
+            spawn("kiwi-appearance", "swap-wallpaper")
+            return
+        mon = Gdk.Display.get_default().get_monitor(0)
+        geo = mon.get_geometry() if mon else None
+        new = fill_pixbuf(new_path, geo.width, geo.height) if geo else None
+        old = fill_pixbuf(old_path, geo.width, geo.height) if geo and old_path else None
+        if new is None or (old_path and old is None):
+            spawn("kiwi-appearance", "swap-wallpaper")
+            return
+        cls.current = cls(old, new)
+        cls.current.show()
+
+    def __init__(self, old, new):
+        super().__init__(title="Kiwi Wallpaper Fade")
+        GtkLayerShell.init_for_window(self)
+        GtkLayerShell.set_namespace(self, "kiwi-wallfade")
+        GtkLayerShell.set_layer(self, GtkLayerShell.Layer.BACKGROUND)
+        GtkLayerShell.set_exclusive_zone(self, -1)
+        GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.NONE)
+        for e in (GtkLayerShell.Edge.TOP, GtkLayerShell.Edge.BOTTOM, GtkLayerShell.Edge.LEFT,
+                  GtkLayerShell.Edge.RIGHT):
+            GtkLayerShell.set_anchor(self, e, True)
+        self.set_app_paintable(True)
+        self.old, self.new = old, new
+        self.t = 0.0
+        self.start_time = None
+        self.done = False
+        self.connect("draw", self.on_draw)
+        self.connect("realize", lambda *_a: self.input_shape_combine_region(cairo.Region()))
+        self.tick = self.add_tick_callback(self.on_tick)
+
+    def paint(self, cr, pb, alpha=1.0):
+        w, h = self.get_allocated_width(), self.get_allocated_height()
+        if pb is None:
+            cr.set_source_rgb(0, 0, 0)
+        else:
+            Gdk.cairo_set_source_pixbuf(cr, pb, (w - pb.get_width()) / 2, (h - pb.get_height()) / 2)
+        cr.paint_with_alpha(alpha)
+
+    def on_draw(self, _w, cr):
+        cr.set_source_rgb(0x15 / 255, 0x18 / 255, 0x1C / 255)
+        cr.paint()
+        self.paint(cr, self.new)
+        if self.t < 1.0:
+            self.paint(cr, self.old, 1.0 - self.t)
+        return True
+
+    def on_tick(self, _w, clock):
+        now = clock.get_frame_time()
+        if self.start_time is None:
+            self.start_time = now + 80_000           # let the first frame show the old picture
+        x = max(0.0, min(1.0, (now - self.start_time) / (self.FADE_MS * 1000)))
+        self.t = 1 - (1 - x) ** 2                    # ease out
+        self.queue_draw()
+        if x < 1.0:
+            return GLib.SOURCE_CONTINUE
+        self.tick = 0
+        self.old = None
+        # the real wallpaper now starts on top, showing the same picture
+        spawn("kiwi-appearance", "swap-wallpaper")
+        GLib.timeout_add(3000, self.finish)
+        return GLib.SOURCE_REMOVE
+
+    def finish(self):
+        if not self.done:
+            self.done = True
+            if self.tick:
+                self.remove_tick_callback(self.tick)
+            self.destroy()
+            if WallFade.current is self:
+                WallFade.current = None
+        return False
+
+
 # ----------------------------------------------------------------- desktop
 class Desktop(Gtk.Window):
     def __init__(self):
@@ -645,6 +761,7 @@ class Desktop(Gtk.Window):
         if first_run:
             self.cfg["widgets"] = [{"id": "w1", "type": "clock", "x": 24, "y": 24},
                                    {"id": "w2", "type": "calendar", "x": 24, "y": 152}]
+        self.wallpaper = wallpaper_file()
         self.apply_style()
         self.monitors = []
         self.watch(self.folder)
@@ -663,6 +780,14 @@ class Desktop(Gtk.Window):
         self.css.load_from_data(css(dark, appearance("KIWI_ACCENT", "blue")).encode())
 
     def reload(self):
+        # a new wallpaper: crossfade from the old one (a plain swap with Reduce motion)
+        new = wallpaper_file()
+        if new != self.wallpaper:
+            old, self.wallpaper = self.wallpaper, new
+            if appearance("KIWI_MOTION", "full") != "reduced":
+                WallFade.start(old, new)
+            else:
+                spawn("kiwi-appearance", "swap-wallpaper")
         self.apply_style()
         self.cfg.update({k: v for k, v in read_json(CONFIG, {}).items() if k in ("icons_on", "widgets_on")})
         self.rebuild_widgets()
@@ -1186,8 +1311,15 @@ def main():
         f.write(str(os.getpid()))
     GLib.set_prgname("kiwi-desktop")
     desk = Desktop()
+    if not swaybg_running():
+        # session start: fade the wallpaper in from black
+        if appearance("KIWI_MOTION", "full") != "reduced":
+            WallFade.start(None, desk.wallpaper)
+        else:
+            spawn("kiwi-appearance", "swap-wallpaper")
     desk.connect("destroy", Gtk.main_quit)
-    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, desk.reload)
+    # True keeps the handler: returning False would let the next USR1 end the desktop
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, lambda: desk.reload() or True)
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGTERM, lambda: Gtk.main_quit() or False)
     desk.show_all()
     Gtk.main()

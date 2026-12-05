@@ -27,6 +27,7 @@ NBSP = " "   # narrow no-break space, used before ':' ';' '?' '!' in French
 _FR = {
     # common
     "Open": "Ouvrir", "Save": "Enregistrer", "Save As…": "Enregistrer sous…", "Full Screen": "Plein écran",
+    "Search settings": "Rechercher un réglage", "No settings found": "Aucun réglage trouvé",
     "Cancel": "Annuler", "Close": "Fermer", "Apply": "Appliquer", "Back": "Retour",
     "Next": "Suivant", "Done": "Terminé", "Skip": "Passer", "Retry": "Réessayer",
     "Delete": "Supprimer", "Rename": "Renommer", "New Folder": "Nouveau dossier",
@@ -96,6 +97,8 @@ _FR = {
     "Output volume": "Volume de sortie", "Mute": "Couper le son",
     "System sounds": "Sons système",
     "Play a sound at startup and for alerts.": "Jouer un son au démarrage et pour les alertes.",
+    "Play a sound at startup, for alerts and for notifications.":
+        "Jouer un son au démarrage, pour les alertes et pour les notifications.",
     "No sound card was found.": "Aucune carte son n’a été trouvée.",
     "Password": "Mot de passe", "Unlock": "Déverrouiller", "Log In": "Se connecter",
     "Incorrect password. Try again.": "Mot de passe incorrect. Réessayez.",

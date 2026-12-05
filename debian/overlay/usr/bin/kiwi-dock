@@ -6,6 +6,7 @@
   when it is already in front); a dot shows the apps that are open
 - icons grow under the pointer (magnification), a new app bounces while it starts
 - right click: open windows, New Window, Keep in Dock, Quit; Trash: Empty Trash
+- drag a kept app along the dock to change the order
 - settings (Settings > Desktop & Dock) are in ~/.config/kiwi/dock.json;
   kill -USR1 the dock (pid in $XDG_RUNTIME_DIR/kiwi-dock.pid) to reload them
 
@@ -202,6 +203,8 @@ class Dock(Gtk.Window):
         self.pointer = None          # pointer position along the dock (None = outside)
         self.anchor = None           # last pointer position (for the shrink animation)
         self.pressed = None
+        self.press_u = 0.0
+        self.dragging = None         # a pinned app being dragged to a new place
         self.tick_id = 0
         self.items = []
         self.last_active = {}        # window id -> time it was last in front
@@ -829,8 +832,29 @@ class Dock(Gtk.Window):
                 self.slide(0.0)
         self.pointer = self.along(event)
         self.anchor = self.pointer
+        it = self.pressed
+        if (it is not None and it.kind == "app" and it.pinned and self.dragging is None
+                and abs(self.pointer - self.press_u) > 8):
+            self.dragging = it
+        if self.dragging is not None:
+            self.drag_to(self.pointer)
         self.animate()
         return True
+
+    def drag_to(self, u):
+        """Move the dragged app to the pinned slot under the pointer (the others make room)."""
+        pinned = [i for i, x in enumerate(self.items) if x.kind == "app" and x.pinned]
+        if not pinned:
+            return
+        i = self.hit(u)
+        if i is None:
+            lay = self.layout()
+            i = min(range(len(lay)), key=lambda k: abs(lay[k][0] - u))
+        i = max(pinned[0], min(pinned[-1], i))
+        cur = self.items.index(self.dragging)
+        if i != cur:
+            self.items.insert(i, self.items.pop(cur))
+            self.queue_draw()
 
     def on_leave(self, _w, event):
         if event.detail == Gdk.NotifyType.INFERIOR:
@@ -884,12 +908,22 @@ class Dock(Gtk.Window):
             self.menu(it, event)
             return True
         self.pressed = it
+        self.press_u = self.along(event)
+        self.dragging = None
         self.queue_draw()
         return True
 
     def on_release(self, _w, event):
         it, self.pressed = self.pressed, None
         self.queue_draw()
+        if self.dragging is not None:
+            # dropped: keep the new order
+            self.dragging = None
+            apps = [x.key for x in self.items if x.kind == "app" and x.pinned]
+            if apps != self.cfg["apps"]:
+                self.cfg["apps"] = apps
+                save_apps(apps)
+            return True
         if it is None or event.button not in (1, 2):
             return True
         i = self.hit(self.along(event))

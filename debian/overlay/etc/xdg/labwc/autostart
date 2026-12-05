@@ -1,9 +1,12 @@
 # Kiwi OS 2 session start-up (run by labwc once the compositor is ready)
 dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE XDG_DATA_DIRS LANG LANGUAGE >/dev/null 2>&1
-swaybg -m fill -c '#15181C' -i "$(kiwi-appearance --wallpaper-file)" >/dev/null 2>&1 &
+# the wallpaper: kiwi-desktop starts it and fades it in; started here if the desktop did not
+(sleep 8; pgrep -u "$(id -u)" -x swaybg >/dev/null || exec kiwi-appearance swap-wallpaper) >/dev/null 2>&1 &
 kiwi-desktop >/dev/null 2>&1 &
 kiwi-plugins bar >/dev/null 2>&1
-waybar >/dev/null 2>&1 &
+# the top bar; started again if it stops (a signal sent while it is still starting ends it)
+(n=0; while [ $n -lt 5 ]; do waybar >"${XDG_RUNTIME_DIR:-/tmp}/waybar.log" 2>&1
+	[ -S "${XDG_RUNTIME_DIR:-/tmp}/$WAYLAND_DISPLAY" ] || break; n=$((n + 1)); sleep 1; done) &
 kiwi-plugins start >/dev/null 2>&1 &
 kiwi-dock >/dev/null 2>&1 &
 mako >/dev/null 2>&1 &
