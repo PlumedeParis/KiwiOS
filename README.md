@@ -69,7 +69,8 @@ Kiwi OS comes in two editions:
   your computer (Small: about 1.4 GB, Large: about 3.1 GB) and asks before
   doing anything; the **Screen Recorder** records the screen with sound.
   New in 2.5: **Quick Translate** (English ↔ French, offline), **Speed Test**
-  and **Network Usage**.
+  and **Network Usage**. New in 2.8: a free **VPN** (Riseup VPN: no account,
+  no ads, no logs).
   Nothing is installed until you choose it. You can also make your own:
   [docs/PLUGINS.md](docs/PLUGINS.md).
 - **Game mode** (new in 2.6): when a game is full screen, the processor runs

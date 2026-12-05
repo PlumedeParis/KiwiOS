@@ -437,7 +437,7 @@ PANEL_GLYPHS = ["layout-grid", "wifi", "wifi-off", "ethernet-port", "unplug", "v
                 "sparkles", "bot", "circle-dot", "square", "video", "puzzle", "cloud", "clipboard",
                 "music", "timer", "star", "heart", "zap", "terminal", "globe", "calendar",
                 "message-circle", "bookmark", "camera", "sun", "moon", "mic", "cpu", "coffee",
-                "gauge", "arrow-down-up", "languages"]
+                "gauge", "arrow-down-up", "languages", "shield", "shield-check"]
 
 
 def lucide():

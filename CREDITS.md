@@ -87,6 +87,11 @@ the Kiwi OS image.
 | [wf-recorder](https://github.com/ammen99/wf-recorder) (Debian package) | MIT | Debian 13 |
 | [CTranslate2](https://github.com/OpenNMT/CTranslate2) 4.9.1 (OpenNMT) | MIT | [PyPI](https://pypi.org/project/ctranslate2/4.9.1/) |
 | OPUS-MT English→French and French→English, by Jörg Tiedemann and Santhosh Thottingal (University of Helsinki), packaged by Argos Translate (version 1.9) | CC BY 4.0 | [Opus-MT](https://github.com/Helsinki-NLP/Opus-MT), [argospm-index](https://github.com/argosopentech/argospm-index) |
+| [OpenVPN](https://openvpn.net/community/) and [NetworkManager-openvpn](https://gitlab.gnome.org/GNOME/NetworkManager-openvpn) (Debian packages, for the VPN plugin) | GPL-2.0 | Debian 13 |
+
+The VPN plugin connects to [Riseup VPN](https://riseup.net/vpn), a free
+service run by the Riseup collective; `riseup-ca.crt` is Riseup's public
+certificate authority (LEAP Root CA). Kiwi OS is not affiliated with Riseup.
 
 The Speed Test plugin measures against Cloudflare's public speed test
 service (speed.cloudflare.com); Kiwi OS is not affiliated with Cloudflare.

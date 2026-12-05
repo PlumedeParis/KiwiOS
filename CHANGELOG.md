@@ -4,6 +4,21 @@ All notable changes to Kiwi OS are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.8.0] - 2026-12-05
+
+### Added
+- **VPN** plugin (Kiwi Store, Plugins tab): a free VPN with no account,
+  no ads and no logs, by Riseup, a non-profit collective. A shield in the
+  top bar shows whether it is on; click it for the panel (on/off,
+  location, turn on at login), right-click to turn it on or off at once.
+  The key is anonymous, the server's identity is checked, and DNS goes
+  only through the VPN while it is on. Less than 1 MB to download.
+- Top-bar icons for plugins: `shield` and `shield-check`.
+
+### Fixed
+- A live plugin button (Network Usage, VPN) no longer leaves a process
+  running after you log out or the top bar reloads.
+
 ## [2.7.0] - 2026-12-05
 
 Window animations, and a faster system.

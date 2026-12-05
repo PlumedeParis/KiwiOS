@@ -1,8 +1,8 @@
 # Kiwi OS plugins
 
-A plugin is a small add-on with a button in the top bar. Kiwi OS has five
+A plugin is a small add-on with a button in the top bar. Kiwi OS has six
 official plugins in the Kiwi Store (Plugins tab): **Kiwi AI**, the
-**Screen Recorder**, **Quick Translate**, **Speed Test** and **Network Usage**. You can also make your own.
+**Screen Recorder**, **Quick Translate**, **Speed Test**, **Network Usage** and **VPN**. You can also make your own.
 
 Nothing is installed until you choose it. Removing a plugin gives all its
 space back.
@@ -15,6 +15,7 @@ space back.
 | Quick Translate | about 160 MB (250 MB on disk) | CTranslate2 engine + English→French and French→English models |
 | Speed Test | nothing (a few KB, part of Kiwi OS) | a test talks to speed.cloudflare.com and uses up to 250 MB of data |
 | Network Usage | nothing (a few KB, part of Kiwi OS) | reads the system's network counters |
+| VPN | less than 1 MB (about 4 MB on disk) | OpenVPN and its NetworkManager plugin, from Debian |
 
 ## Where plugins live
 
@@ -85,7 +86,7 @@ plugin can run programs as you.
 
 | Key | Meaning |
 |---|---|
-| `icon` | A Kiwi Icons name: `sparkles`, `bot`, `circle-dot`, `square`, `video`, `puzzle`, `cloud`, `clipboard`, `music`, `timer`, `star`, `heart`, `zap`, `terminal`, `globe`, `calendar`, `message-circle`, `bookmark`, `camera`, `sun`, `moon`, `mic`, `cpu`, `coffee`, `gauge`, `arrow-down-up`, `languages`. |
+| `icon` | A Kiwi Icons name: `sparkles`, `bot`, `circle-dot`, `square`, `video`, `puzzle`, `cloud`, `clipboard`, `music`, `timer`, `star`, `heart`, `zap`, `terminal`, `globe`, `calendar`, `message-circle`, `bookmark`, `camera`, `sun`, `moon`, `mic`, `cpu`, `coffee`, `gauge`, `arrow-down-up`, `languages`, `shield`, `shield-check`. |
 | `text` | Text to show instead of an icon (up to 12 characters). |
 | `tooltip`, `tooltip_fr` | Shown when you hover over the button. |
 | `status` | A command that prints one line of JSON: `{"text": "...", "tooltip": "...", "class": "..."}`. Every key is optional. `class` can be `active` (red, for "recording" or "on") or `busy` (dimmed). |
@@ -137,6 +138,40 @@ kiwi-plugins stop ID              run one plugin's "stop" command
 kiwi-plugins install-file FILE    install your own plugin (asks first)
 kiwi-plugins remove ID            remove one of your own plugins
 ```
+
+## How the VPN works
+
+- The VPN is [Riseup VPN](https://riseup.net/vpn), run by
+  [Riseup](https://riseup.net), a non-profit collective funded by
+  donations. It is free, needs no account and shows no ads. Riseup says it
+  keeps no log of IP addresses or of the sites you visit, only that a
+  connection happened on a given day
+  ([Riseup's VPN help](https://riseup.net/vpn)). Please consider
+  [a donation](https://riseup.net/donate) if you use it a lot.
+- When you turn it on, the plugin asks Riseup's API
+  (`api.black.riseup.net`) for the list of servers and an anonymous key
+  (a client certificate, valid for a few weeks; a new one is fetched 3 days
+  before it ends). Nothing about you is sent. The API's certificate is
+  checked against Riseup's own certificate authority, shipped with the
+  plugin (`riseup-ca.crt`); if Riseup ever renews it, the new one is
+  fetched from riseup.net over a normal, verified HTTPS link.
+- It then creates a NetworkManager OpenVPN connection named **Kiwi VPN**,
+  private to your user account, and starts it. The server must prove
+  its name with a server certificate from Riseup's authority
+  (`remote-cert-tls server`, `verify-x509-name`). Traffic is encrypted with
+  AES-256-GCM. While the VPN is on, only its DNS servers are used, so the
+  names of the sites you visit don't leak to your internet provider.
+- **Location**: *Closest* picks the place whose time zone is nearest to
+  your computer's (nothing is sent to find out where you are). Riseup has
+  servers in Paris, Amsterdam, Montreal, New York, Seattle and Miami.
+- The key, the server list and your settings are kept in
+  `~/.local/share/kiwi/plugin-data/vpn` (readable only by you). Removing
+  the plugin deletes the connection and the key.
+- What a VPN does not do: it hides your address from websites and hides
+  which sites you visit from your internet provider, but it doesn't make
+  you anonymous to sites where you log in, and it doesn't block trackers.
+  If the VPN drops, NetworkManager tries to reconnect; in the meantime
+  traffic goes through your normal connection (there is no kill switch).
 
 ## How Quick Translate works
 

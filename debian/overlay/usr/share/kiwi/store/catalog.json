@@ -67,7 +67,12 @@
     {"id": "netusage", "name": "Network Usage", "name_fr": "Utilisation du réseau", "icon": "arrow-down-up",
      "size": 0,
      "en": "Shows your download and upload speed live in the top bar, and how much you received and sent since start-up.",
-     "fr": "Affiche en direct votre vitesse de téléchargement et d’envoi dans la barre du haut, et ce que vous avez reçu et envoyé depuis le démarrage."}
+     "fr": "Affiche en direct votre vitesse de téléchargement et d’envoi dans la barre du haut, et ce que vous avez reçu et envoyé depuis le démarrage."},
+    {"id": "vpn", "name": "VPN", "name_fr": "VPN", "icon": "shield",
+     "size": 4,
+     "en": "A free VPN with no account and no ads, by Riseup, a non-profit collective that keeps no logs. Turn it on from the top bar: websites and your internet provider no longer see your real address.",
+     "fr": "Un VPN gratuit, sans compte ni publicité, par Riseup, un collectif à but non lucratif qui ne garde aucune trace. Activez-le depuis la barre du haut : les sites et votre fournisseur d’accès ne voient plus votre vraie adresse.",
+     "packages": ["network-manager-openvpn"]}
   ],
   "apps": [
     {"id": "windows-support", "name": "Windows App Support", "name_fr": "Applications Windows",

@@ -1,0 +1,624 @@
+#!/usr/bin/python3
+# SPDX-License-Identifier: MIT
+"""Kiwi OS VPN plugin: Riseup VPN, free and without an account.
+
+    kiwi-vpn            show the panel (or close it if it is open)
+    kiwi-vpn status     top-bar button, one JSON line per change (stream)
+    kiwi-vpn toggle     turn the VPN on or off
+    kiwi-vpn on | off
+    kiwi-vpn login      at login: turn on if "Turn on at login" is chosen
+    kiwi-vpn forget     remove the connection and the keys (when the plugin is removed)
+
+Riseup (https://riseup.net/vpn) is a non-profit collective that runs the VPN on
+donations. There is no account: Riseup's API gives every computer an anonymous
+key (a client certificate, valid for a few weeks; renewed here when needed).
+Riseup says it keeps no log of IP addresses or websites.
+
+The connection itself is a normal NetworkManager OpenVPN connection
+("Kiwi VPN", private to this user), so the system handles reconnecting and DNS.
+The API is checked against Riseup's certificate authority (riseup-ca.crt, shipped
+with the plugin), and the VPN server must prove its name with a server
+certificate from that authority.
+"""
+import json
+import os
+import random
+import select
+import signal
+import ssl
+import subprocess
+import sys
+import threading
+import time
+import urllib.request
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+DATA = os.environ.get("KIWI_PLUGIN_DATA") or os.path.expanduser("~/.local/share/kiwi/plugin-data/vpn")
+BUNDLED_CA = os.path.join(HERE, "riseup-ca.crt")
+CA = os.path.join(DATA, "ca.crt")
+CERT = os.path.join(DATA, "client.crt")
+KEY = os.path.join(DATA, "client.key")
+EIP = os.path.join(DATA, "eip-service.json")
+SETTINGS = os.path.join(DATA, "settings.json")
+PIDFILE = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "kiwi-vpn.pid")
+API = "https://api.black.riseup.net/3"
+CA_URL = "https://black.riseup.net/ca.crt"
+NAME = "Kiwi VPN"
+FR = os.environ.get("LANG", "").startswith("fr")
+UA = {"User-Agent": "KiwiOS-VPN/1.0"}
+ICONS_SH = "/usr/share/kiwi/theme/icons.sh"
+
+T = {
+    "VPN": "VPN",
+    "VPN is off": "VPN désactivé",
+    "VPN is on: {place}": "VPN activé : {place}",
+    "Connecting…": "Connexion…",
+    "Connecting to {place}…": "Connexion à {place}…",
+    "Disconnecting…": "Déconnexion…",
+    "Protected": "Protégé",
+    "Not protected": "Non protégé",
+    "Your connection goes through Riseup’s server in {place}. Websites see that server, not you.":
+        "Votre connexion passe par le serveur de Riseup à {place}. Les sites voient ce serveur, pas vous.",
+    "Websites and your internet provider can see your real address.":
+        "Les sites et votre fournisseur d’accès voient votre vraie adresse.",
+    "Location": "Lieu",
+    "Closest": "Le plus proche",
+    "Turn on at login": "Activer à la connexion",
+    "Could not reach Riseup. Check your internet connection, then try again.":
+        "Impossible de joindre Riseup. Vérifiez votre connexion internet, puis réessayez.",
+    "The VPN server did not answer. Try another location.":
+        "Le serveur VPN n’a pas répondu. Essayez un autre lieu.",
+    "The VPN part of the network is missing. Remove the plugin and install it again from the Kiwi Store.":
+        "La partie VPN du réseau est absente. Supprimez le module puis réinstallez-le depuis la Kiwi Store.",
+    "Free, no account. Run by Riseup, a non-profit collective funded by donations, "
+    "which keeps no log of your address or of the sites you visit.":
+        "Gratuit, sans compte. Fourni par Riseup, un collectif à but non lucratif financé par des dons, "
+        "qui ne garde aucune trace de votre adresse ni des sites que vous visitez.",
+    "Donate to Riseup": "Faire un don à Riseup",
+    "Amsterdam": "Amsterdam", "Miami": "Miami", "Montreal": "Montréal", "New York City": "New York",
+    "Paris": "Paris", "Seattle": "Seattle",
+}
+
+
+def tr(s, **kw):
+    s = T.get(s, s) if FR else s
+    return s.format(**kw) if kw else s
+
+
+class Problem(Exception):
+    pass
+
+
+# ------------------------------------------------------------------ settings
+def load_json(path, default):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return default
+
+
+def save_json(path, data):
+    os.makedirs(DATA, mode=0o700, exist_ok=True)
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(data, f)
+    os.replace(tmp, path)
+
+
+def settings():
+    return dict({"location": "", "at_login": False}, **load_json(SETTINGS, {}))
+
+
+# ------------------------------------------------------------------ Riseup API
+def fetch(path, ca):
+    ctx = ssl.create_default_context(cafile=ca)
+    req = urllib.request.Request(API + path, headers=UA)
+    with urllib.request.urlopen(req, timeout=20, context=ctx) as r:
+        return r.read()
+
+
+def api(path):
+    """GET from Riseup's API, checked against Riseup's own certificate authority. If Riseup
+    renewed it, the new one is fetched from riseup.net over a normal, verified HTTPS link."""
+    if not os.path.exists(CA):
+        with open(BUNDLED_CA, "rb") as src:
+            write_private(CA, src.read())
+    try:
+        return fetch(path, CA)
+    except ssl.SSLError:
+        req = urllib.request.Request(CA_URL, headers=UA)
+        with urllib.request.urlopen(req, timeout=20, context=ssl.create_default_context()) as r:
+            new = r.read()
+        if b"BEGIN CERTIFICATE" not in new:
+            raise Problem("ca")
+        write_private(CA, new)
+        return fetch(path, CA)
+
+
+def write_private(path, data):
+    os.makedirs(DATA, mode=0o700, exist_ok=True)
+    fd = os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(data)
+    os.replace(path + ".tmp", path)
+
+
+def cert_days_left():
+    try:
+        end = ssl._ssl._test_decode_cert(CERT)["notAfter"]
+        return (ssl.cert_time_to_seconds(end) - time.time()) / 86400
+    except (OSError, ValueError, KeyError, AttributeError):
+        return -1
+
+
+def refresh_credentials():
+    """The gateway list (at most a day old) and an anonymous key (renewed 3 days before it ends)."""
+    try:
+        if time.time() - os.path.getmtime(EIP) > 86400:
+            raise OSError
+        eip = load_json(EIP, None)
+        if not eip:
+            raise OSError
+    except OSError:
+        eip = json.loads(api("/config/eip-service.json"))
+        save_json(EIP, eip)
+    if cert_days_left() < 3:
+        pem = api("/cert").decode()
+        key_start = pem.find("-----BEGIN")
+        parts = []
+        while key_start != -1:
+            end_tag = pem.find("-----END", key_start)
+            end = pem.find("-----", end_tag + 8) + 5
+            parts.append(pem[key_start:end] + "\n")
+            key_start = pem.find("-----BEGIN", end)
+        keys = [p for p in parts if "PRIVATE KEY" in p]
+        certs = [p for p in parts if "CERTIFICATE" in p]
+        if not keys or not certs:
+            raise Problem("cert")
+        write_private(KEY, keys[0].encode())
+        write_private(CERT, certs[0].encode())
+    return eip
+
+
+def locations(eip):
+    return sorted({g.get("location") for g in eip.get("gateways", []) if g.get("location")})
+
+
+def tz_hours(text):
+    try:
+        return float(str(text).replace("+", ""))
+    except ValueError:
+        return 0.0
+
+
+def closest(eip):
+    """Like Riseup's own app without its location service: the place whose time zone is
+    closest to this computer's (nothing is sent to find out where you are)."""
+    here = time.localtime().tm_gmtoff / 3600
+    dist = {}
+    for name in locations(eip):
+        d = abs(tz_hours(eip.get("locations", {}).get(name, {}).get("timezone", 0)) - here) % 24
+        dist[name] = min(d, 24 - d)
+    if not dist:
+        return None
+    best = min(dist.values())
+    return random.choice([n for n, d in dist.items() if d == best])    # share the load between equals
+
+
+def pick_gateway(eip, place):
+    gws = [g for g in eip.get("gateways", [])
+           if any(t.get("type") == "openvpn" for t in g.get("capabilities", {}).get("transport", []))]
+    if not gws:
+        raise Problem("server")
+    if place not in locations(eip):
+        place = closest(eip)
+    here = [g for g in gws if g.get("location") == place] or gws
+    return random.choice(here)
+
+
+# ------------------------------------------------------------------ NetworkManager
+def nmcli(*args, timeout=60):
+    return subprocess.run(["nmcli", *args], capture_output=True, text=True, timeout=timeout)
+
+
+def has_openvpn_plugin():
+    return any(os.path.exists(p) for p in ("/usr/lib/NetworkManager/VPN/nm-openvpn-service.name",
+                                           "/etc/NetworkManager/VPN/nm-openvpn-service.name"))
+
+
+def vpn_data(eip, gw):
+    cfg = eip.get("openvpn_configuration", {})
+    # UDP 1194 first (fastest), then TCP 1194 and TCP 80 for networks that block UDP or
+    # unusual ports (port 53 is left out, like Riseup's own app does: it is often filtered)
+    offered = set()
+    for t in gw["capabilities"]["transport"]:
+        if t.get("type") == "openvpn":
+            offered |= {(p, proto) for p in t.get("ports", []) for proto in t.get("protocols", [])}
+    remotes = [f"{gw['ip_address']}:{p}:{proto}" for p, proto in
+               (("1194", "udp"), ("1194", "tcp"), ("80", "tcp"), ("443", "tcp")) if (p, proto) in offered]
+    if not remotes:
+        raise Problem("server")
+    keepalive = str(cfg.get("keepalive", "10 30")).split()
+    host = gw["host"].split(".")[0]
+    data = {
+        "connection-type": "tls",
+        "remote": " ".join(remotes),          # NetworkManager also accepts spaces between servers
+        "remote-random": "no",
+        "ca": CA, "cert": CERT, "key": KEY,
+        "remote-cert-tls": "server",
+        "verify-x509-name": f"name:{host}",
+        "data-ciphers": cfg.get("data-ciphers") or cfg.get("cipher") or "AES-256-GCM",
+        "cipher": cfg.get("cipher") or "AES-256-GCM",
+        "auth": cfg.get("auth") or "SHA512",
+        "tls-cipher": cfg.get("tls-cipher") or "TLS-ECDHE-ECDSA-WITH-AES-256-GCM-SHA384",
+        "tls-version-min": cfg.get("tls-version-min") or "1.2",
+        "ping": keepalive[0], "ping-restart": keepalive[-1],
+        "dev-type": "tun",
+        "connect-timeout": "10",
+    }
+    if "float" in cfg:
+        data["float"] = "yes"
+    # nmcli's vpn.data is "key=value, key=value"; a comma inside a value is written "\\,"
+    return ",".join(k + "=" + str(v).replace(",", "\\,") for k, v in data.items())
+
+
+def state():
+    """'on', 'connecting', 'off' and the place."""
+    r = nmcli("-t", "-f", "NAME,STATE", "connection", "show", "--active", timeout=10)
+    for line in r.stdout.splitlines():
+        name, _, st = line.rpartition(":")
+        if name == NAME.replace(":", "\\:"):
+            place = load_json(os.path.join(DATA, "current.json"), {}).get("location", "")
+            return ("on" if st == "activated" else "connecting" if st == "activating" else "off"), place
+    return "off", ""
+
+
+def turn_on(report=lambda *a: None):
+    if not has_openvpn_plugin():
+        raise Problem("plugin")
+    report("fetch", "")
+    try:
+        eip = refresh_credentials()
+    except (OSError, ValueError, ssl.SSLError) as e:
+        raise Problem("network") from e
+    gw = pick_gateway(eip, settings()["location"])
+    place = gw.get("location", "")
+    save_json(os.path.join(DATA, "current.json"), {"location": place, "host": gw["host"]})
+    report("connect", place)
+    nmcli("connection", "delete", "id", NAME, timeout=20)
+    user = os.environ.get("USER") or os.getlogin()
+    r = nmcli("connection", "add", "type", "vpn", "con-name", NAME, "ifname", "*", "vpn-type", "openvpn",
+              "connection.permissions", f"user:{user}", "connection.autoconnect", "no",
+              "vpn.data", vpn_data(eip, gw),
+              # only the VPN's DNS servers while it is on, so DNS questions cannot leak around it
+              "ipv4.dns-priority", "-50", "ipv6.dns-priority", "-50", timeout=20)
+    if r.returncode != 0:
+        raise Problem("plugin" if "openvpn" in r.stderr.lower() else "server")
+    r = nmcli("--wait", "50", "connection", "up", "id", NAME, timeout=65)
+    if r.returncode != 0:
+        nmcli("connection", "down", "id", NAME, timeout=20)    # do not keep trying in the background
+        refresh_bar()
+        raise Problem("server")
+    refresh_bar()
+    return place
+
+
+def turn_off():
+    nmcli("connection", "down", "id", NAME, timeout=30)
+    refresh_bar()
+
+
+def forget():
+    nmcli("connection", "delete", "id", NAME, timeout=20)
+    for p in (CERT, KEY, CA, EIP, os.path.join(DATA, "current.json")):
+        try:
+            os.remove(p)
+        except OSError:
+            pass
+
+
+def refresh_bar():
+    subprocess.run(["kiwi-plugins", "refresh", "vpn"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def problem_text(kind):
+    return {
+        "network": tr("Could not reach Riseup. Check your internet connection, then try again."),
+        "plugin": tr("The VPN part of the network is missing. Remove the plugin and install it again "
+                     "from the Kiwi Store."),
+    }.get(kind, tr("The VPN server did not answer. Try another location."))
+
+
+def notify(text):
+    subprocess.run(["notify-send", "-a", tr("VPN"), "-i", "network-vpn-symbolic", tr("VPN"), text],
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+# ------------------------------------------------------------------ top bar
+def glyph(name):
+    try:
+        with open(ICONS_SH, encoding="utf-8") as f:
+            for line in f:
+                k, _, v = line.strip().partition("=")
+                if k == "KIWI_ICON_" + name.upper().replace("-", "_"):
+                    return v.strip("'")
+    except OSError:
+        pass
+    return "VPN"
+
+
+def status_stream():
+    """One line per change. `nmcli monitor` prints a line whenever the network changes,
+    so nothing runs while nothing happens."""
+    on, off = glyph("shield-check"), glyph("shield")
+    last = None
+
+    def emit():
+        nonlocal last
+        st, place = state()
+        if st == "on":
+            out = {"text": on, "tooltip": tr("VPN is on: {place}", place=tr(place))}
+        elif st == "connecting":
+            out = {"text": on, "tooltip": tr("Connecting…"), "class": "busy"}
+        else:
+            out = {"text": off, "tooltip": tr("VPN is off"), "class": "busy"}
+        line = json.dumps(out, ensure_ascii=False)
+        if line != last:
+            print(line, flush=True)
+            last = line
+
+    emit()
+    mon = subprocess.Popen(["nmcli", "monitor"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    # also watch our own output: when the top bar goes away (log out, reload), the pipe
+    # reports an error at once, so this process ends then instead of at the next change
+    poller = select.poll()
+    poller.register(mon.stdout, select.POLLIN)
+    poller.register(sys.stdout, 0)
+    try:
+        while True:
+            for fd, ev in poller.poll():
+                if fd == sys.stdout.fileno() or ev & (select.POLLHUP | select.POLLERR) and not ev & select.POLLIN:
+                    return
+                if not mon.stdout.readline():
+                    return
+                emit()
+    except (BrokenPipeError, KeyboardInterrupt):
+        pass
+    finally:
+        mon.terminate()
+
+
+# ------------------------------------------------------------------ panel
+def panel():
+    import gi
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("GtkLayerShell", "0.1")
+    from gi.repository import Gdk, GLib, Gtk, GtkLayerShell
+
+    css = Gtk.CssProvider()
+    css.load_from_data(b"""
+    window { background: transparent; }
+    .vp-card { background-color: alpha(@theme_bg_color, 0.98); border-radius: 16px;
+               border: 1px solid alpha(@theme_fg_color, 0.10); box-shadow: 0 3px 9px rgba(0,0,0,0.30); }
+    .vp-title { font-weight: 700; font-size: 15px; }
+    .vp-state { font-size: 22px; font-weight: 700; }
+    .vp-on { color: #30D158; }
+    .vp-text { font-size: 13px; }
+    .vp-label { font-size: 13px; }
+    .vp-small { font-size: 11px; opacity: 0.6; }
+    .vp-error { font-size: 12px; color: #FF6B5E; }
+    """)
+    Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+
+    win = Gtk.Window()
+    visual = win.get_screen().get_rgba_visual()
+    if visual:
+        win.set_visual(visual)
+    win.set_app_paintable(True)
+    GtkLayerShell.init_for_window(win)
+    GtkLayerShell.set_namespace(win, "kiwi-vpn")
+    GtkLayerShell.set_layer(win, GtkLayerShell.Layer.TOP)
+    GtkLayerShell.set_anchor(win, GtkLayerShell.Edge.TOP, True)
+    GtkLayerShell.set_anchor(win, GtkLayerShell.Edge.RIGHT, True)
+    GtkLayerShell.set_margin(win, GtkLayerShell.Edge.TOP, 2)
+    GtkLayerShell.set_margin(win, GtkLayerShell.Edge.RIGHT, 4)
+    GtkLayerShell.set_keyboard_mode(win, GtkLayerShell.KeyboardMode.ON_DEMAND)
+
+    outer = Gtk.Box(margin=10)
+    card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+    card.get_style_context().add_class("vp-card")
+    inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=12, margin=18)
+    inner.set_size_request(340, -1)
+    card.add(inner)
+    outer.add(card)
+    win.add(outer)
+
+    head = Gtk.Box()
+    title = Gtk.Label(label=tr("VPN"), xalign=0)
+    title.get_style_context().add_class("vp-title")
+    head.pack_start(title, True, True, 0)
+    close = Gtk.Button.new_from_icon_name("window-close-symbolic", Gtk.IconSize.MENU)
+    close.set_relief(Gtk.ReliefStyle.NONE)
+    head.pack_end(close, False, False, 0)
+    inner.add(head)
+
+    row = Gtk.Box(spacing=12)
+    big = Gtk.Label(xalign=0)
+    big.get_style_context().add_class("vp-state")
+    row.pack_start(big, True, True, 0)
+    switch = Gtk.Switch(valign=Gtk.Align.CENTER)
+    row.pack_end(switch, False, False, 0)
+    inner.add(row)
+    text = Gtk.Label(xalign=0, wrap=True, max_width_chars=42)
+    text.get_style_context().add_class("vp-text")
+    inner.add(text)
+    error = Gtk.Label(xalign=0, wrap=True, max_width_chars=42, no_show_all=True)
+    error.get_style_context().add_class("vp-error")
+    inner.add(error)
+
+    grid = Gtk.Grid(column_spacing=12, row_spacing=10)
+    lab = Gtk.Label(label=tr("Location"), xalign=0, hexpand=True)
+    lab.get_style_context().add_class("vp-label")
+    combo = Gtk.ComboBoxText()
+    combo.append("", tr("Closest"))
+    eip = load_json(EIP, {})
+    for place in locations(eip) or ["Paris", "Amsterdam", "Montreal", "New York City", "Seattle", "Miami"]:
+        combo.append(place, tr(place))
+    cfg = settings()
+    combo.set_active_id(cfg["location"]) or combo.set_active_id("")
+    grid.attach(lab, 0, 0, 1, 1)
+    grid.attach(combo, 1, 0, 1, 1)
+    lab2 = Gtk.Label(label=tr("Turn on at login"), xalign=0, hexpand=True)
+    lab2.get_style_context().add_class("vp-label")
+    login = Gtk.Switch(active=cfg["at_login"], halign=Gtk.Align.END)
+    grid.attach(lab2, 0, 1, 1, 1)
+    grid.attach(login, 1, 1, 1, 1)
+    inner.add(grid)
+
+    note = Gtk.Label(label=tr("Free, no account. Run by Riseup, a non-profit collective funded by donations, "
+                              "which keeps no log of your address or of the sites you visit."),
+                     xalign=0, wrap=True, max_width_chars=48)
+    note.get_style_context().add_class("vp-small")
+    inner.add(note)
+    donate = Gtk.LinkButton(uri="https://riseup.net/donate", label=tr("Donate to Riseup"), halign=Gtk.Align.START)
+    inner.add(donate)
+
+    ui = {"busy": False, "lock": False}
+
+    def show(st, place, busy_text=None):
+        ui["lock"] = True
+        switch.set_active(st != "off")
+        switch.set_sensitive(not busy_text)
+        combo.set_sensitive(not busy_text)
+        ui["lock"] = False
+        sc = big.get_style_context()
+        if busy_text:
+            big.set_text(busy_text)
+            sc.remove_class("vp-on")
+            text.set_text("")
+        elif st == "on":
+            big.set_text(tr("Protected"))
+            sc.add_class("vp-on")
+            text.set_text(tr("Your connection goes through Riseup’s server in {place}. "
+                             "Websites see that server, not you.", place=tr(place)))
+        else:
+            big.set_text(tr("Not protected"))
+            sc.remove_class("vp-on")
+            text.set_text(tr("Websites and your internet provider can see your real address."))
+
+    def poll():
+        if not ui["busy"]:
+            st, place = state()
+            show(st, place, tr("Connecting…") if st == "connecting" else None)
+        return True
+
+    def work(target):
+        ui["busy"] = True
+        error.hide()
+
+        def report(stage, place):
+            GLib.idle_add(show, "on", place, tr("Connecting to {place}…", place=tr(place)) if place
+                          else tr("Connecting…"))
+
+        def run():
+            err = None
+            try:
+                target(report) if target is turn_on else target()
+            except Problem as e:
+                err = problem_text(str(e))
+            except (OSError, subprocess.SubprocessError):
+                err = problem_text("server")
+            GLib.idle_add(done, err)
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def done(err):
+        ui["busy"] = False
+        if err:
+            error.set_text(err)
+            error.show()
+        poll()
+        return False
+
+    def on_switch(sw, _p):
+        if ui["lock"] or ui["busy"]:
+            return
+        if sw.get_active():
+            work(turn_on)
+        else:
+            show("off", "", tr("Disconnecting…"))
+            work(turn_off)
+
+    def on_combo(c):
+        cfg = settings()
+        cfg["location"] = c.get_active_id() or ""
+        save_json(SETTINGS, cfg)
+        if state()[0] != "off" and not ui["busy"]:
+            work(turn_on)        # move to the new place now
+
+    def on_login(sw, _p):
+        cfg = settings()
+        cfg["at_login"] = sw.get_active()
+        save_json(SETTINGS, cfg)
+
+    switch.connect("notify::active", on_switch)
+    combo.connect("changed", on_combo)
+    login.connect("notify::active", on_login)
+    close.connect("clicked", lambda *_a: Gtk.main_quit())
+    win.connect("key-press-event", lambda _w, e: Gtk.main_quit() if e.keyval == Gdk.KEY_Escape else None)
+    win.connect("destroy", lambda *_a: Gtk.main_quit())
+    GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, lambda: Gtk.main_quit() or False)
+    poll()
+    GLib.timeout_add_seconds(2, poll)
+    win.show_all()
+    Gtk.main()
+
+
+def main(argv):
+    cmd = argv[0] if argv else ""
+    if cmd == "status":
+        status_stream()
+        return 0
+    if cmd == "forget":
+        forget()
+        return 0
+    if cmd in ("on", "off", "toggle", "login"):
+        if cmd == "login" and not settings()["at_login"]:
+            return 0
+        if cmd == "login":
+            time.sleep(5)                      # let the network come up first
+        st = state()[0]
+        try:
+            if cmd == "off" or (cmd == "toggle" and st != "off"):
+                turn_off()
+            elif st == "off":
+                turn_on()
+        except Problem as e:
+            notify(problem_text(str(e)))
+            return 1
+        return 0
+    # a second click on the button closes the open panel
+    try:
+        with open(PIDFILE) as f:
+            pid = int(f.read())
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            if b"kiwi-vpn" in f.read():
+                os.kill(pid, signal.SIGUSR1)
+                return 0
+    except (OSError, ValueError):
+        pass
+    with open(PIDFILE, "w") as f:
+        f.write(str(os.getpid()))
+    try:
+        panel()
+    finally:
+        try:
+            os.remove(PIDFILE)
+        except OSError:
+            pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

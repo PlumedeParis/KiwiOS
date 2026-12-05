@@ -27,11 +27,13 @@ you, in the plugin's folder, with KIWI_PLUGIN_ID, KIWI_PLUGIN_DIR, KIWI_PLUGIN_D
 import json
 import os
 import re
+import select
 import shutil
 import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import zipfile
 
 SYSTEM_DIR = "/usr/share/kiwi/plugins"
@@ -197,8 +199,25 @@ def stream(pid):
     meta, folder, _official = hit
     bar = meta.get("bar") or {}
     proc = subprocess.Popen(bar.get("status", "true"), shell=True, cwd=folder, env=plugin_env(meta, folder),
-                            stdout=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True)
+                            stdout=subprocess.PIPE, stdin=subprocess.DEVNULL, text=True, start_new_session=True)
+
+    def stop_plugin():
+        try:
+            os.killpg(proc.pid, signal.SIGTERM)     # the shell and the plugin it started
+        except OSError:
+            pass
+
     default = {"text": button_text(bar), "tooltip": local(bar, "tooltip") or local(meta, "name")}
+
+    def bar_gone():
+        """The top bar closed its end (log out, reload): stop the plugin now, not at its next line."""
+        p = select.poll()
+        p.register(sys.stdout, 0)          # errors and hang-ups are always reported
+        p.poll()
+        stop_plugin()
+        os._exit(0)
+
+    threading.Thread(target=bar_gone, daemon=True).start()
     try:
         for line in proc.stdout:
             out = dict(default, **{"class": []})
@@ -216,7 +235,7 @@ def stream(pid):
     except (BrokenPipeError, KeyboardInterrupt):
         pass                                  # the top bar went away (reload or logout)
     finally:
-        proc.terminate()
+        stop_plugin()
 
 
 def write_bar():

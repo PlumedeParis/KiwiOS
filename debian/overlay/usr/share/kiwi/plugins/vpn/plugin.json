@@ -1,0 +1,19 @@
+{
+ "id": "vpn",
+ "name": "VPN",
+ "name_fr": "VPN",
+ "description": "A free VPN without an account, by Riseup (a non-profit that keeps no logs). Turn it on from the top bar to hide your address from websites and your internet provider.",
+ "description_fr": "Un VPN gratuit sans compte, par Riseup (une association qui ne garde aucune trace). Activez-le depuis la barre du haut pour cacher votre adresse aux sites et à votre fournisseur d’accès.",
+ "version": "1.0",
+ "author": "Kiwi OS",
+ "start": "./kiwi-vpn login",
+ "stop": "./kiwi-vpn forget",
+ "bar": {
+  "icon": "shield",
+  "tooltip": "VPN",
+  "status": "./kiwi-vpn status",
+  "stream": true,
+  "click": "./kiwi-vpn",
+  "right_click": "./kiwi-vpn toggle"
+ }
+}
