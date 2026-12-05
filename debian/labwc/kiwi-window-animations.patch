@@ -1,0 +1,68 @@
+diff -ruN -x animation.c -x animation.h a/src/meson.build b/src/meson.build
+--- a/src/meson.build	2025-02-21 20:23:11.000000000 +0000
++++ b/src/meson.build	2026-12-05 00:31:16.431708219 +0000
+@@ -1,5 +1,6 @@
+ labwc_sources = files(
+   'action.c',
++  'animation.c',
+   'buffer.c',
+   'debug.c',
+   'desktop.c',
+diff -ruN -x animation.c -x animation.h a/src/view-impl-common.c b/src/view-impl-common.c
+--- a/src/view-impl-common.c	2025-02-21 20:23:11.000000000 +0000
++++ b/src/view-impl-common.c	2026-12-05 00:31:16.433549091 +0000
+@@ -5,6 +5,7 @@
+ #include "common/list.h"
+ #include "foreign-toplevel.h"
+ #include "labwc.h"
++#include "animation.h"
+ #include "view.h"
+ #include "view-impl-common.h"
+ #include "window-rules.h"
+@@ -57,6 +58,8 @@
+ 	wlr_log(WLR_DEBUG, "[map] identifier=%s, title=%s",
+ 		view_get_string_prop(view, "app_id"),
+ 		view_get_string_prop(view, "title"));
++
++	animation_view_mapped(view);
+ }
+ 
+ void
+diff -ruN -x animation.c -x animation.h a/src/xdg.c b/src/xdg.c
+--- a/src/xdg.c	2025-02-21 20:23:11.000000000 +0000
++++ b/src/xdg.c	2026-12-05 00:31:16.433881922 +0000
+@@ -11,6 +11,7 @@
+ #include "menu/menu.h"
+ #include "node.h"
+ #include "snap-constraints.h"
++#include "animation.h"
+ #include "view.h"
+ #include "view-impl-common.h"
+ #include "window-rules.h"
+@@ -758,6 +759,7 @@
+ {
+ 	if (view->mapped) {
+ 		view->mapped = false;
++		animation_view_unmapping(view);
+ 		wlr_scene_node_set_enabled(&view->scene_tree->node, false);
+ 		view_impl_unmap(view);
+ 	}
+diff -ruN -x animation.c -x animation.h a/src/xwayland.c b/src/xwayland.c
+--- a/src/xwayland.c	2025-02-21 20:23:11.000000000 +0000
++++ b/src/xwayland.c	2026-12-05 00:31:16.434158678 +0000
+@@ -12,6 +12,7 @@
+ #include "labwc.h"
+ #include "node.h"
+ #include "ssd.h"
++#include "animation.h"
+ #include "view.h"
+ #include "view-impl-common.h"
+ #include "window-rules.h"
+@@ -785,6 +786,7 @@
+ 	}
+ 	view->mapped = false;
+ 	wl_list_remove(&view->commit.link);
++	animation_view_unmapping(view);
+ 	wlr_scene_node_set_enabled(&view->scene_tree->node, false);
+ 	view_impl_unmap(view);
+ 

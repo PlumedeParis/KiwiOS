@@ -80,6 +80,9 @@ Kiwi OS comes in two editions:
   to the desktop and your games.
 - **Kiwi Store**: a **Stop** button for downloads (new in 2.6) and faster
   app removal.
+- **Window animations** (new in 2.7): windows fade in and out, and minimise
+  into their Dock icon. Short and light; *Reduce motion* turns them off.
+  Kiwi apps also open faster.
 - **Light on resources**: no blur or GPU effects are required; the Dock and
   top bar sleep when nothing changes, and the desktop uses the GPU only when
   the virtual machine really has 3D acceleration.

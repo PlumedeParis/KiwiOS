@@ -57,6 +57,18 @@ Cropped to 16:9 and resized to 3840x2160 and 1920x1080
 
 NASA, ESA and ESO do not endorse Kiwi OS.
 
+### Window animations (Kiwi OS 2.7)
+
+| Software | Licence | Source |
+|---|---|---|
+| [labwc](https://github.com/labwc/labwc) 0.8.3 (Johan Malm and contributors), with Kiwi OS changes | GPL-2.0-only | [Debian source](https://deb.debian.org/debian/pool/main/l/labwc/) + `debian/labwc/` |
+
+The animated labwc in Kiwi OS 2 is Debian's labwc 0.8.3 source plus the
+files in `debian/labwc/` (`animation.c`, `animation.h`,
+`kiwi-window-animations.patch`), which are under the same licence
+(GPL-2.0-only). It uses [wlroots](https://gitlab.freedesktop.org/wlroots/wlroots)
+0.18 (MIT) unchanged.
+
 ### Game mode (Kiwi OS 2.6)
 
 | Software | Licence | Source |

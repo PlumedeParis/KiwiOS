@@ -81,6 +81,8 @@ for f in /etc/pam.d/login /usr/sbin/greetd /usr/bin/firefox-esr /usr/bin/flatpak
          /usr/lib/x86_64-linux-gnu/libgtk-session-lock.so.0 /usr/lib/x86_64-linux-gnu/libgtk-layer-shell.so.0; do
 	[ -e "$f" ] || { echo "missing after install: $f" >&2; exit 1; }
 done
+step "window animations (labwc)"
+bash "$SRC/debian/labwc/build-labwc.sh" >/dev/null
 apt_get autoremove --purge
 apt-get clean
 
@@ -181,7 +183,26 @@ for t in /usr/share/themes/Kiwi*/openbox-3; do
 done
 # the first-run screens of the live edition are replaced by kiwi-oobe
 rm -f /usr/share/applications/org.kiwios.Setup.desktop
-find /usr/lib/kiwi -name '__pycache__' -prune -exec rm -rf {} +
+find /usr/lib/kiwi /usr/libexec/kiwi /usr/bin -name '__pycache__' -prune -exec rm -rf {} +
+# Python compiles a program's main file again at every start (only imported files are
+# kept compiled). So each Kiwi app's code moves to /usr/lib/kiwi/apps, and the command
+# in /usr/bin becomes a 4-line starter that runs the compiled copy: apps open faster.
+install -d /usr/lib/kiwi/apps
+for f in /usr/bin/kiwi-* /usr/libexec/kiwi/*; do
+	head -c 64 "$f" | head -n1 | grep -q '^#!/usr/bin/\(env \)\?python3' || continue
+	mod="$(basename "$f" | tr -- '-.' '__')"
+	if [ -e "/usr/lib/kiwi/apps/$mod.py" ] || [ -e "/usr/lib/kiwi/$mod.py" ]; then
+		echo "two programs named $mod" >&2; exit 1
+	fi
+	install -m 0644 "$f" "/usr/lib/kiwi/apps/$mod.py"
+	cat > "$f" <<EOT
+#!/usr/bin/python3
+# Kiwi OS: runs /usr/lib/kiwi/apps/$mod.py, compiled ahead of time so it starts faster
+import runpy, sys
+sys.path.insert(1, "/usr/lib/kiwi/apps")
+runpy.run_module("$mod", run_name="__main__")
+EOT
+done
 # compile the Kiwi apps once now, so they do not do it at every start
 python3 -m compileall -q /usr/lib/kiwi >/dev/null
 
@@ -210,6 +231,11 @@ printf 'ALGO=zstd\nPERCENT=50\n' > /etc/default/zramswap
 systemctl disable NetworkManager-wait-online.service >/dev/null 2>&1 || true
 # disk checks for LVM volumes, which Kiwi OS does not use
 systemctl disable e2scrub_reap.service e2scrub_all.timer >/dev/null 2>&1 || true
+# Wi-Fi: a virtual machine has none (its drivers are left out above), so do not start
+# the Wi-Fi service at every boot; leftover links of the modem service, which is not installed
+systemctl disable wpa_supplicant.service >/dev/null 2>&1 || true
+find /etc/systemd/system -xtype l -name 'ModemManager.service' -delete
+rm -f /etc/systemd/system/dbus-org.freedesktop.ModemManager1.service
 # when memory is really full, close the biggest web tab or app before the
 # whole desktop freezes (never the desktop itself)
 cat > /etc/default/earlyoom <<'EOT'

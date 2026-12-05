@@ -4,6 +4,28 @@ All notable changes to Kiwi OS are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.7.0] - 2026-12-05
+
+Window animations, and a faster system.
+
+### Added
+- **Window animations**: windows fade in when they open, fade and shrink
+  slightly when they close, and fly into their own Dock icon when you
+  minimise them (and fade back in when you bring them back). They are short
+  (0.16 to 0.24 s) and use no extra memory once finished. Full-screen
+  windows and *Reduce motion* (Settings) turn them off. This needs a
+  small change to labwc, the window manager; the image builds it from
+  Debian's labwc source (see `debian/labwc/`).
+
+### Changed
+- Kiwi apps open faster: their code is compiled once when the system is
+  built, instead of at every start.
+- The kernel runs with full preemption (`preempt=full`): the desktop,
+  sound and games get the processor as soon as they need it, which keeps
+  things smooth while something else is busy.
+- The Wi-Fi service no longer starts at every boot (a virtual machine has
+  no Wi-Fi); it still starts on its own if ever needed.
+
 ## [2.6.0] - 2026-12-04
 
 Smoother, lighter and better for games.

@@ -317,7 +317,35 @@ class Dock(Gtk.Window):
         self.items = items
         self.update_active_name()
         self.update_input()
+        self.write_icons()
         self.queue_draw()
+
+    def write_icons(self):
+        """Where each running app's icon is on the screen (one line per window: app_id, x, y), so the
+        window manager's minimize animation can fly into the right icon."""
+        win = self.get_window()
+        if not win or not self.items:
+            return
+        mon = Gdk.Display.get_default().get_monitor_at_window(win).get_geometry()
+        alloc = self.get_allocation()
+        ox = mon.x + (mon.width - alloc.width if self.position == "right" else 0)
+        oy = mon.y + (mon.height - alloc.height if self.position == "bottom" else 0)
+        v = EDGE + PAD + self.size / 2
+        lines = []
+        for it, u in zip(self.items, self.base_layout()):
+            x, y = self.to_xy(u, v)
+            lines += [f"{w.app_id}\t{round(ox + x)}\t{round(oy + y)}\n" for w in it.windows if w.app_id]
+        text = "".join(lines)
+        if text == getattr(self, "_icons", None):
+            return
+        self._icons = text
+        path = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "kiwi-dock-icons")
+        try:
+            with open(path + ".tmp", "w") as f:
+                f.write(text)
+            os.replace(path + ".tmp", path)
+        except OSError:
+            pass
 
     def on_windows(self):
         self.rebuild()
@@ -484,6 +512,7 @@ class Dock(Gtk.Window):
         win.input_shape_combine_region(region, 0, 0)
         if self.pointer is None:
             self.save_geometry(u0, u1)
+            self.write_icons()
 
     def save_geometry(self, u0, u1):
         """Where the shelf is, for the Kiwi Tour (widget coordinates + widget size)."""

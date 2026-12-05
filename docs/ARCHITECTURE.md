@@ -202,6 +202,44 @@ and `split_lock_mitigate=0`; `/etc/polkit-1/rules.d/50-kiwi-gamemode.rules`
 allows those two helpers (through pkexec) for active local sessions only.
 labwc's `adaptiveSync` and `allowTearing` are set to `fullscreen`.
 
+### Window animations (2.7)
+
+Debian's labwc 0.8.3 has no window animations, so Kiwi OS 2 rebuilds it:
+`debian/labwc/build-labwc.sh` (run by `customize.sh`) downloads Debian's
+source (checked with SHA-256), adds `animation.c`/`animation.h` and the
+small hook patch `kiwi-window-animations.patch`, builds with meson, and
+installs the result as `/usr/bin/labwc` (Debian's binary is kept as
+`/usr/bin/labwc.debian` with `dpkg-divert`, so package updates never
+overwrite it). The build tools are removed again afterwards.
+
+All animations work on wlroots' scene graph, so they cost no extra
+rendering passes:
+
+* **Open**: `view_impl_map` → the window's buffers and rects fade from 0 to
+  full opacity (170 ms, ease-out).
+* **Close / minimise**: just before labwc hides the window
+  (`xdg_toplevel_view_unmap`, `xwayland_view_unmap`), the window's scene
+  nodes are copied into `anim_tree` (above always-on-top windows, below
+  the top bar and the Dock). The copies hold a lock on the window's last
+  buffers, so they stay visible after the app has gone. Close: fade and
+  shrink by 8 % (160 ms). Minimise (`view->minimized` is already set): scale
+  down to icon size while flying to the window's Dock icon (240 ms). The
+  Dock writes each window's icon position to
+  `$XDG_RUNTIME_DIR/kiwi-dock-icons` (`app_id<TAB>x<TAB>y`); without a
+  match, the window flies to the bottom middle of the screen.
+* A timer ticks every 8 ms only while an animation runs. Full-screen
+  windows and `KIWI_MOTION=reduced` skip them.
+
+### Faster app starts (2.7)
+
+Python keeps compiled bytecode (`__pycache__`) only for imported modules,
+not for the script it runs. `customize.sh` moves every Python program in
+`/usr/bin/kiwi-*` and `/usr/libexec/kiwi/` to `/usr/lib/kiwi/apps/<name>.py`,
+compiles it, and leaves a 5-line starter that calls
+`runpy.run_module(<name>, run_name="__main__")` (which uses the compiled
+copy). `sys.argv[0]` and the process name stay the same. The kernel
+command line adds `preempt=full`.
+
 ### Background maintenance (2.5.1)
 
 `apt-daily`, `apt-daily-upgrade`, `dpkg-db-backup` and `fstrim` run in
@@ -296,7 +334,8 @@ Kiwi OS 2 replaces the Lite taskbar with its own pieces, all in
 
 There is no real background blur: labwc 0.8 and its software renderer cannot
 blur what is behind a window. The glass look comes from translucent
-surfaces, a light rim, soft shadows and a soft wallpaper. labwc also has no
-open/minimise window animations; the panels fade in with GTK CSS transitions,
-which follow *Reduce motion* (`KIWI_MOTION=reduced` turns GTK animations off
-and makes the Dock's magnification instant, with no launch bounce).
+surfaces, a light rim, soft shadows and a soft wallpaper. The panels fade
+in with GTK CSS transitions, which follow *Reduce motion*
+(`KIWI_MOTION=reduced` turns GTK animations off, makes the Dock's
+magnification instant with no launch bounce, and turns off the window
+animations below).
