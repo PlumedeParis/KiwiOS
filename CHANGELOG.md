@@ -4,6 +4,39 @@ All notable changes to Kiwi OS are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.9.0] - 2026-12-05
+
+Real full screen, and a steady mouse in games.
+
+### Added
+- **Real full screen**: the green window button (and F11, or Super+F) now
+  makes the window fill the whole screen, with no top bar, no Dock and no
+  title bar. Press F11 again, or use the green button, to come back. A short
+  note at the top of the screen says how to leave full screen. Double-click a
+  title bar to make a window as big as possible (the old green button).
+- In full screen, **the Dock hides**. Touch the bottom of the screen with the
+  mouse to bring it back; it slides away again when the mouse leaves.
+- In full screen, Kiwi apps (Files, Settings, Store, Text Editor...) keep
+  their buttons: touch the top of the screen and the title bar slides down.
+- Dock menu: **Enter Full Screen** / **Exit Full Screen** for the app's window.
+
+### Fixed
+- **Games: the camera no longer keeps turning.** When a game locks the mouse
+  (first-person games, Windows games), a small move of the mouse now gives
+  the same small turn, and the camera stops when the mouse stops. This was
+  wrong with tablet-like mice, which most virtual machines use. Games that
+  keep the mouse inside their window (confined) now also keep it there when
+  the Dock is above the game.
+- **Launchpad**: clicking an app in the search results opens it (the click
+  was sometimes lost), and the results stay centred.
+- After a full-screen panel closes (Launchpad, Control Center), the next
+  click works even if the mouse did not move.
+- A second click on an app that is still starting no longer opens it twice
+  or hides the window that just appeared.
+- Game mode turns on only for games, not for every app in full screen (a
+  terminal or a document in full screen no longer uses more battery).
+- The VPN panel closes when you click somewhere else.
+
 ## [2.8.0] - 2026-12-05
 
 ### Added

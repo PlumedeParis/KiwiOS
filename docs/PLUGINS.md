@@ -56,7 +56,9 @@ power settings when clicked.
 
 ```sh
 #!/bin/sh
-level=$(cat /sys/class/power_supply/BAT0/capacity 2>/dev/null || echo "?")
+level=$(cat /sys/class/power_supply/BAT*/capacity 2>/dev/null | head -n 1)
+# no battery (a desktop computer): show nothing
+[ -n "$level" ] || { echo '{"text": ""}'; exit 0; }
 printf '{"text": "%s %%", "tooltip": "Battery: %s %%"}\n' "$level" "$level"
 ```
 

@@ -11,6 +11,7 @@ import json
 import os
 import signal
 import sys
+import unicodedata
 
 sys.path.insert(0, "/usr/lib/kiwi")
 import gi  # noqa: E402
@@ -33,6 +34,12 @@ T = {"Search": "Rechercher", "No apps found": "Aucune application trouvée",
 
 def tr(s):
     return T.get(s, s) if FR else s
+
+
+def plain(text):
+    """Lower case without accents, so "parametres" finds "Paramètres"."""
+    return "".join(c for c in unicodedata.normalize("NFD", text.strip().lower())
+                   if unicodedata.category(c) != "Mn")
 
 
 def light_style():
@@ -133,15 +140,15 @@ class Launchpad(Gtk.Window):
                                 min_children_per_line=3, homogeneous=True, row_spacing=18,
                                 column_spacing=10, valign=Gtk.Align.START, halign=Gtk.Align.CENTER,
                                 activate_on_single_click=True)
-        self.grid.set_filter_func(self.matches)
         self.grid.connect("child-activated", lambda _g, child: self.launch(child.app))
         sw = Gtk.ScrolledWindow(hscrollbar_policy=Gtk.PolicyType.NEVER)
         sw.add(self.grid)
         sw.get_style_context().add_class("lp-scroll")
-        self.content.pack_start(sw, True, True, 0)
         self.empty = Gtk.Label(label=tr("No apps found"))
         self.empty.get_style_context().add_class("lp-empty")
-        self.content.pack_start(self.empty, False, False, 0)
+        self.content.pack_start(self.empty, False, False, 0)     # right under the search box
+        self.content.pack_start(sw, True, True, 0)
+        self.scroll = sw
 
         self.apps = sorted((a for a in Gio.AppInfo.get_all() if a.should_show()),
                            key=lambda a: a.get_display_name().lower())
@@ -166,14 +173,19 @@ class Launchpad(Gtk.Window):
         ev = Gtk.EventBox()
         ev.add(col)
         ev.connect("button-press-event", self.on_tile_press, app)
+        ev.connect("button-release-event", self.on_tile_release, app)
         child.add(ev)
         child.set_size_request(118, -1)
         child.set_tooltip_text(app.get_description() or app.get_display_name())
         return child
 
     def on_tile_press(self, _w, event, app):
+        # handled here, so the click never reaches the background (which closes the Launchpad)
+        if event.button == 1:
+            self.pressed = app
+            return True
         if event.button != 3:
-            return False
+            return True
         key = (app.get_id() or "")[:-8] if (app.get_id() or "").endswith(".desktop") else app.get_id()
         apps = list(dock_apps().get("apps", []))
         m = Gtk.Menu()
@@ -196,23 +208,43 @@ class Launchpad(Gtk.Window):
         m.popup_at_pointer(event)
         return True
 
+    def on_tile_release(self, _w, event, app):
+        if event.button == 1 and getattr(self, "pressed", None) is app:
+            self.launch(app)
+        self.pressed = None
+        return True
+
     def on_background(self, _w, event):
         if event.button == 1:
             Gtk.main_quit()
         return True
 
     def matches(self, child):
-        q = self.search.get_text().strip().lower()
+        q = plain(self.search.get_text())
         if not q:
             return True
-        a = child.app
-        hay = " ".join(filter(None, [a.get_display_name(), a.get_description() or "",
-                                     " ".join(a.get_keywords() if hasattr(a, "get_keywords") else [])]))
-        return q in hay.lower()
+        if not hasattr(child, "hay"):
+            a = child.app
+            child.hay = plain(" ".join(filter(None, [
+                a.get_display_name(), a.get_name(), a.get_description() or "", a.get_executable() or "",
+                a.get_id() or "", " ".join(a.get_keywords() if hasattr(a, "get_keywords") else [])])))
+        return all(word in child.hay for word in q.split())
 
     def filter(self):
-        self.grid.invalidate_filter()
-        self.empty.set_visible(not any(self.matches(c) for c in self.grid.get_children()))
+        # hide the tiles that don't match (rather than a FlowBox filter, which keeps the grid
+        # as wide as all the apps, so a single result ended up far on the left)
+        found = 0
+        for c in self.grid.get_children():
+            ok = self.matches(c)
+            c.set_visible(ok)
+            found += ok
+        # the grid is as wide as its columns: as many columns as results (up to 7), so a few
+        # results stay in the middle of the screen
+        cols = max(1, min(7, found))
+        self.grid.set_min_children_per_line(min(3, cols))
+        self.grid.set_max_children_per_line(cols)
+        self.empty.set_visible(not found)
+        self.scroll.set_visible(bool(found))
 
     def launch_first(self):
         for c in self.grid.get_children():

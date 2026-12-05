@@ -42,7 +42,9 @@ FR = os.environ.get("LANG", "").startswith("fr")
 T = {"Launchpad": "Launchpad", "Trash": "Corbeille", "Open": "Ouvrir", "New Window": "Nouvelle fenêtre",
      "Keep in Dock": "Garder dans le Dock", "Quit": "Quitter", "Empty Trash": "Vider la corbeille",
      "Desktop": "Bureau", "Show All Windows": "Afficher toutes les fenêtres",
-     "Dock Settings…": "Réglages du Dock…"}
+     "Dock Settings…": "Réglages du Dock…", "Enter Full Screen": "Plein écran",
+     "Exit Full Screen": "Quitter le plein écran",
+     "Press F11 to exit full screen": "Appuyez sur F11 pour quitter le plein écran"}
 
 
 def tr(s):
@@ -55,6 +57,7 @@ PAD = 7                      # glass padding around the icons
 GAP_RATIO = 0.18             # space between icons, relative to the icon size
 EDGE = 8                     # space between the dock and the screen edge
 TIP = 40                     # room for the name label above a magnified icon
+HIDE_DELAY = 700             # ms before the dock slides away again over a full-screen window
 
 
 def load_settings():
@@ -129,6 +132,7 @@ class Item:
         self.scale = 1.0            # current magnification
         self.bounce_until = 0.0
         self.bounce_start = 0.0
+        self.launched = 0.0         # when the dock last started it
         self.icon = None            # cairo surface at the largest size
         self.icon_name = None
 
@@ -187,6 +191,7 @@ class Dock(Gtk.Window):
                              | Gdk.EventMask.ENTER_NOTIFY_MASK)
         self.area.connect("draw", self.on_draw)
         self.area.connect("motion-notify-event", self.on_motion)
+        self.area.connect("enter-notify-event", self.on_motion)
         self.area.connect("leave-notify-event", self.on_leave)
         self.area.connect("button-press-event", self.on_press)
         self.area.connect("button-release-event", self.on_release)
@@ -201,6 +206,14 @@ class Dock(Gtk.Window):
         self.items = []
         self.last_active = {}        # window id -> time it was last in front
         self.active_name = None
+        self.fullscreen = False      # a full-screen window is in front: the dock hides at the edge
+        self.hidden = 0.0            # 0 = shown, 1 = slid away (animated)
+        self.hide_goal = 0.0
+        self.hide_tick = 0
+        self.hide_timer = 0
+        self.menu_open = False
+        self.hint = None
+        self.hinted = set()          # windows already told how to leave full screen
         self.icon_theme = Gtk.IconTheme.get_default()
         self.icon_theme.connect("changed", lambda *_a: self.reload_icons())
         self.apply_settings()
@@ -350,11 +363,123 @@ class Dock(Gtk.Window):
     def on_windows(self):
         self.rebuild()
         self.update_game_mode()
+        self.update_fullscreen()
+
+    # ------------------------------------------------------- full screen
+    # A full-screen window in front gets the whole screen: the dock slides out of sight and comes
+    # back while the pointer touches the screen edge (like the top bar, which labwc hides).
+    def update_fullscreen(self):
+        w = self.toplevels.active_window()
+        fs = bool(w) and ST_FULLSCREEN in w.states
+        self.hinted &= set(self.toplevels.windows)
+        if fs and w.id not in self.hinted:
+            self.hinted.add(w.id)
+            self.show_hint()
+        if fs == self.fullscreen:
+            return
+        self.fullscreen = fs
+        GtkLayerShell.set_layer(self, GtkLayerShell.Layer.OVERLAY if fs else GtkLayerShell.Layer.TOP)
+        self.cancel_hide()
+        if fs and self.pointer is None and not self.menu_open:
+            self.slide(1.0)
+        else:
+            self.slide(0.0)
+
+    def slide(self, goal):
+        self.hide_goal = goal
+        if self.reduce_motion or not self.get_mapped():
+            self.hidden = goal
+        elif not self.hide_tick:
+            self.hide_tick = GLib.timeout_add(16, self.slide_tick)
+        self.update_input()
+        self.queue_draw()
+
+    def slide_tick(self):
+        d = self.hide_goal - self.hidden
+        if abs(d) < 0.01:
+            self.hidden = self.hide_goal
+            self.hide_tick = 0
+        else:
+            self.hidden += d * 0.28
+        self.queue_draw()
+        return bool(self.hide_tick)
+
+    def cancel_hide(self):
+        if self.hide_timer:
+            GLib.source_remove(self.hide_timer)
+            self.hide_timer = 0
+
+    def hide_later(self):
+        self.cancel_hide()
+        if self.fullscreen and not self.menu_open:
+            self.hide_timer = GLib.timeout_add(HIDE_DELAY, self.hide_now)
+
+    def hide_now(self):
+        self.hide_timer = 0
+        if self.fullscreen and self.pointer is None and not self.menu_open:
+            self.slide(1.0)
+        return False
+
+    def show_hint(self):
+        """A short note at the top of the screen: how to leave full screen."""
+        if self.hint:
+            self.hint.destroy()
+        win = Gtk.Window(type=Gtk.WindowType.TOPLEVEL)
+        GtkLayerShell.init_for_window(win)
+        GtkLayerShell.set_namespace(win, "kiwi-hint")
+        GtkLayerShell.set_layer(win, GtkLayerShell.Layer.OVERLAY)
+        GtkLayerShell.set_keyboard_mode(win, GtkLayerShell.KeyboardMode.NONE)
+        GtkLayerShell.set_anchor(win, GtkLayerShell.Edge.TOP, True)
+        GtkLayerShell.set_margin(win, GtkLayerShell.Edge.TOP, 28)
+        GtkLayerShell.set_exclusive_zone(win, -1)
+        visual = win.get_screen().get_rgba_visual()
+        if visual:
+            win.set_visual(visual)
+        win.set_app_paintable(True)
+        text = tr("Press F11 to exit full screen")
+
+        def draw(w, cr):
+            cr.set_operator(cairo.OPERATOR_SOURCE)
+            cr.set_source_rgba(0, 0, 0, 0)
+            cr.paint()
+            cr.set_operator(cairo.OPERATOR_OVER)
+            layout = PangoCairo.create_layout(cr)
+            layout.set_font_description(Pango.FontDescription("Inter 11"))
+            layout.set_text(text, -1)
+            tw, th = layout.get_pixel_size()
+            a = w.get_allocation()
+            rounded(cr, 0.5, 0.5, a.width - 1, a.height - 1, (a.height - 1) / 2)
+            cr.set_source_rgba(0.08, 0.09, 0.11, 0.82)
+            cr.fill_preserve()
+            cr.set_source_rgba(1, 1, 1, 0.16)
+            cr.set_line_width(1)
+            cr.stroke()
+            cr.move_to((a.width - tw) / 2, (a.height - th) / 2)
+            cr.set_source_rgba(1, 1, 1, 0.95)
+            PangoCairo.show_layout(cr, layout)
+            return True
+
+        probe = self.create_pango_layout(text)
+        probe.set_font_description(Pango.FontDescription("Inter 11"))
+        tw, th = probe.get_pixel_size()
+        win.set_size_request(tw + 40, th + 18)
+        win.connect("draw", draw)
+        win.connect("realize", lambda w: w.get_window().input_shape_combine_region(cairo.Region(), 0, 0))
+        win.show_all()
+        self.hint = win
+
+        def gone():
+            if self.hint is win:
+                self.hint = None
+            win.destroy()
+            return False
+        GLib.timeout_add(2600, gone)
 
     # ------------------------------------------------------------- game mode
-    # A full-screen window in front (a game) turns on GameMode (Feral Interactive): the processor
-    # runs at full speed until the window leaves full screen. Browsers and video players don't count,
-    # so a full-screen video does not waste the battery.
+    # A full-screen game in front turns on GameMode (Feral Interactive): the processor runs at full
+    # speed until the window leaves full screen. A game is an app in the "Game" category, or a program
+    # without a menu entry or a Windows program (most games run full screen and have none). Other apps
+    # in full screen (a terminal, a video, a document) don't count, so they don't waste the battery.
     NOT_GAMES = ("firefox", "chromium", "brave", "google-chrome", "microsoft-edge", "librewolf", "vivaldi",
                  "mpv", "vlc", "totem", "celluloid", "kodi", "io.github.celluloid", "org.gnome.totem",
                  "org.videolan.vlc", "kiwi-view", "org.kiwios", "libreoffice", "evince", "papers")
@@ -362,7 +487,8 @@ class Dock(Gtk.Window):
     def update_game_mode(self):
         w = self.toplevels.active_window()
         app = (w.app_id or "").lower() if w else ""
-        game = bool(w) and ST_FULLSCREEN in w.states and not any(n in app for n in self.NOT_GAMES)
+        game = (bool(w) and ST_FULLSCREEN in w.states and not any(n in app for n in self.NOT_GAMES)
+                and self.is_game(w))
         if game == getattr(self, "game_mode", False):
             return
         self.game_mode = game
@@ -374,6 +500,19 @@ class Dock(Gtk.Window):
                      Gio.DBusCallFlags.NONE, 5000, None, None, None)
         except GLib.Error:
             pass                       # GameMode not installed: nothing to do
+
+    def is_game(self, w):
+        cache = self.__dict__.setdefault("_games", {})
+        key = w.app_id or ("", w.title)
+        if key not in cache:
+            info, _key = find_app(w.app_id, w.title)
+            if info is None:
+                cache[key] = True
+            else:
+                cats = (info.get_categories() or "") if hasattr(info, "get_categories") else ""
+                cmd = (info.get_commandline() or "").lower()
+                cache[key] = "Game" in cats.split(";") or "wine" in cmd or "Wine" in cats
+        return cache[key]
 
     def update_active_name(self):
         name = tr("Desktop")
@@ -507,10 +646,16 @@ class Dock(Gtk.Window):
         reach = EDGE + self.thick
         if self.pointer is not None:
             reach += self.size * (self.mag - 1)
+        if self.fullscreen and self.hide_goal > 0.5:
+            reach = 0                          # hidden: only the thin strip at the screen edge
         x, y, w, h = self.rect(u0, u1, 0, reach)
         region = cairo.Region(cairo.RectangleInt(int(x), int(y), int(math.ceil(w)), int(math.ceil(h))))
+        if self.fullscreen:
+            # the whole screen edge brings the dock back (and keeps it while the pointer is there)
+            sx, sy, sw, sh = self.rect(0, self.length(), 0, 2)
+            region.union(cairo.RectangleInt(int(sx), int(sy), int(math.ceil(sw)), int(math.ceil(sh))))
         win.input_shape_combine_region(region, 0, 0)
-        if self.pointer is None:
+        if self.pointer is None and not self.fullscreen:
             self.save_geometry(u0, u1)
             self.write_icons()
 
@@ -552,8 +697,11 @@ class Dock(Gtk.Window):
         cr.set_source_rgba(0, 0, 0, 0)
         cr.paint()
         cr.set_operator(cairo.OPERATOR_OVER)
-        if not self.items:
+        if not self.items or self.hidden > 0.99:
             return False
+        if self.hidden > 0:
+            off = self.hidden * (EDGE + self.thick + 12)
+            cr.translate(*{"bottom": (0, off), "left": (-off, 0), "right": (off, 0)}[self.position])
         c = self.colors()
         lay = self.layout()
         u0, u1 = self.glass_rect(lay)
@@ -617,7 +765,7 @@ class Dock(Gtk.Window):
                 cr.arc(dx, dy, 2.2, 0, 2 * math.pi)
                 cr.set_source_rgba(*c["dot"])
                 cr.fill()
-        if hovered is not None and self.pressed is None:
+        if hovered is not None and self.pressed is None and self.hidden == 0:
             self.draw_tip(cr, self.items[hovered], lay[hovered], c)
         return False
 
@@ -675,6 +823,10 @@ class Dock(Gtk.Window):
         return out
 
     def on_motion(self, _w, event):
+        if self.fullscreen:
+            self.cancel_hide()
+            if self.hide_goal > 0.5:
+                self.slide(0.0)
         self.pointer = self.along(event)
         self.anchor = self.pointer
         self.animate()
@@ -686,6 +838,7 @@ class Dock(Gtk.Window):
         self.pointer = None
         self.pressed = None
         self.animate()
+        self.hide_later()
         return False
 
     def animate(self):
@@ -755,9 +908,13 @@ class Dock(Gtk.Window):
         elif it.kind == "trash":
             self.open_trash()
         elif not it.windows:
+            if time.monotonic() - it.launched < 3:
+                return                  # still starting: a second click must not open it twice
             self.launch(it)
         else:
             front = [w for w in it.windows if w.active]
+            if front and len(it.windows) == 1 and time.monotonic() - it.launched < 4:
+                return                  # it just opened: the second click was meant to open it
             if front and len(it.windows) == 1:
                 self.toplevels.minimize(front[0])
             elif front:
@@ -776,6 +933,7 @@ class Dock(Gtk.Window):
             it.info.launch([], ctx)
         except GLib.Error:
             return
+        it.launched = time.monotonic()
         if not self.reduce_motion:
             it.bounce_start = time.monotonic()
             it.bounce_until = it.bounce_start + 2.5
@@ -814,7 +972,18 @@ class Dock(Gtk.Window):
                 m.append(keep)
             if it.windows:
                 m.append(Gtk.SeparatorMenuItem())
+                w = self.front_window(it)
+                fs = ST_FULLSCREEN in w.states
+                add(tr("Exit Full Screen") if fs else tr("Enter Full Screen"), self.toggle_fullscreen, w, not fs)
                 add(tr("Quit"), self.quit_app, it)
+        self.menu_open = True
+        self.cancel_hide()
+
+        def closed(*_a):
+            self.menu_open = False
+            if self.pointer is None:
+                self.hide_later()
+        m.connect("deactivate", closed)
         m.show_all()
         m.attach_to_widget(self.area, None)
         # open the menu next to the icon, on the side away from the screen edge
@@ -828,6 +997,14 @@ class Dock(Gtk.Window):
                 "left": (Gdk.Gravity.EAST, Gdk.Gravity.WEST),
                 "right": (Gdk.Gravity.WEST, Gdk.Gravity.EAST)}[self.position]
         m.popup_at_rect(self.get_window(), r, side[0], side[1], event)
+
+    def front_window(self, it):
+        return max(it.windows, key=lambda w: (w.active, self.last_active.get(w.id, w.order * 1e-9)))
+
+    def toggle_fullscreen(self, w, on):
+        if on:
+            self.toplevels.activate(w)
+        self.toplevels.set_fullscreen(w, on)
 
     def set_pinned(self, it, pinned):
         apps = list(self.cfg["apps"])

@@ -64,6 +64,9 @@
     <keybind key="C-S-Escape"><action name="Execute" command="kiwi-monitor" /></keybind>
     <keybind key="A-F4"><action name="Close" /></keybind>
     <keybind key="W-Up"><action name="ToggleMaximize" /></keybind>
+    <!-- full screen: the whole screen, no top bar; the Dock appears at the bottom edge -->
+    <keybind key="F11"><action name="ToggleFullscreen" /></keybind>
+    <keybind key="W-f"><action name="ToggleFullscreen" /></keybind>
     <keybind key="W-Down"><action name="Iconify" /></keybind>
     <keybind key="W-Left"><action name="SnapToEdge" direction="left" /></keybind>
     <keybind key="W-Right"><action name="SnapToEdge" direction="right" /></keybind>
@@ -75,6 +78,14 @@
 
   <mouse>
     <default />
+    <!-- the green button makes the window full screen (double-click the title bar to
+         maximize it instead) -->
+    <context name="Maximize">
+      <mousebind button="Left" action="Click"><action name="ToggleFullscreen" /></mousebind>
+    </context>
+    <context name="Title">
+      <mousebind button="Left" action="DoubleClick"><action name="ToggleMaximize" /></mousebind>
+    </context>
     <context name="Root">
       <mousebind button="Left" action="Press" />
       <mousebind button="Right" action="Press"><action name="ShowMenu" menu="root-menu" /></mousebind>

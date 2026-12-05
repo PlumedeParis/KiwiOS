@@ -84,6 +84,9 @@ Kiwi OS comes in two editions:
 - **Window animations** (new in 2.7): windows fade in and out, and minimise
   into their Dock icon. Short and light; *Reduce motion* turns them off.
   Kiwi apps also open faster.
+- **Real full screen** (new in 2.9): the green window button or F11 fills
+  the whole screen; touch the bottom of the screen for the Dock. Games keep a
+  steady mouse (no more camera that keeps turning).
 - **Light on resources**: no blur or GPU effects are required; the Dock and
   top bar sleep when nothing changes, and the desktop uses the GPU only when
   the virtual machine really has 3D acceleration.

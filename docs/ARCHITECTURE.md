@@ -195,8 +195,9 @@ holding the helper's lock.
 ### Game mode (2.6)
 
 `kiwi-dock` sees every window's state through wlr-foreign-toplevel. While
-the active window is full screen and is not a browser or video player, it
-registers itself with GameMode (`com.feralinteractive.GameMode`
+the active window is full screen and is a game (an app in the `Game`
+category, a Windows program, or a program without a menu entry; never a
+browser or video player), it registers itself with GameMode (`com.feralinteractive.GameMode`
 `RegisterGame`). `/etc/gamemode.ini` asks only for the performance governor
 and `split_lock_mitigate=0`; `/etc/polkit-1/rules.d/50-kiwi-gamemode.rules`
 allows those two helpers (through pkexec) for active local sessions only.
@@ -229,6 +230,43 @@ rendering passes:
   match, the window flies to the bottom middle of the screen.
 * A timer ticks every 8 ms only while an animation runs. Full-screen
   windows and `KIWI_MOTION=reduced` skip them.
+
+### Full screen (2.9)
+
+* `rc.xml`: the green title-bar button (`Maximize` context), F11 and
+  Super+F run `ToggleFullscreen`; a double-click on the title maximises.
+  labwc hides the TOP layer (top bar) while a full-screen window is in front.
+* Kiwi apps draw their own title bar (GtkHeaderBar). `kiwi_common.run_app`
+  (Kiwi OS 2 only) replaces GTK's maximise button with a green button that
+  calls `fullscreen()`. In full screen GTK hides the title bar; the app's
+  content is put in a `GtkOverlay` with the header bar in a `GtkRevealer`
+  that slides down while the pointer touches the top edge. (The title bar is
+  swapped for an empty box, never `None`: that would recreate the window.)
+* `kiwi-dock`: when the active window is full screen it moves to the
+  OVERLAY layer, slides out of sight, and keeps only a 2-pixel input strip
+  along the screen edge. Touching it (enter or motion) slides the Dock back;
+  700 ms after the pointer leaves (and no menu is open) it hides again. The
+  exclusive zone does not change, so windows never move. A small OVERLAY
+  note ("Press F11 to exit full screen") shows once per window, 2.6 s.
+  The Dock menu's *Enter/Exit Full Screen* uses wlr-foreign-toplevel
+  `set_fullscreen`/`unset_fullscreen`.
+
+### Mouse in games (2.9)
+
+`kiwi-window-animations.patch` also changes labwc's `src/input/cursor.c`:
+
+* While the pointer is **locked** (pointer-constraints), labwc measured the
+  relative motion of absolute devices (tablets, most virtual machines) from
+  the frozen cursor, so every small move became a large one and the camera
+  kept turning. It is now measured from the device's previous position.
+* While the pointer is **confined**, the motion goes on to the confined
+  surface even where a layer surface (the Dock) is above it, and confining
+  uses the surface's own coordinates (not the window's, which differ with
+  borders or for unmanaged X11 windows).
+* A new constraint is also activated when its surface has the keyboard focus
+  without being the active window.
+* `layers.c`: when a layer surface unmaps, labwc updates the pointer focus,
+  so the next click reaches the window below even without moving the mouse.
 
 ### Faster app starts (2.7)
 

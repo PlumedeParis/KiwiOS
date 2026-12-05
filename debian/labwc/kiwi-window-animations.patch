@@ -1,6 +1,133 @@
-diff -ruN -x animation.c -x animation.h a/src/meson.build b/src/meson.build
+diff -ruN a/src/input/cursor.c b/src/input/cursor.c
+--- a/src/input/cursor.c	2025-02-21 20:23:11.000000000 +0000
++++ b/src/input/cursor.c	2026-12-05 11:49:04.143911691 +0000
+@@ -739,7 +739,13 @@
+ 	wl_signal_add(&wlr_constraint->events.destroy, &constraint->destroy);
+ 
+ 	struct view *view = server->active_view;
+-	if (view && view->surface == wlr_constraint->surface) {
++	/*
++	 * Kiwi OS: also when the surface has the keyboard focus without being
++	 * the active window (full-screen games made of an unmanaged X11 window).
++	 */
++	if ((view && view->surface == wlr_constraint->surface)
++			|| server->seat.seat->keyboard_state.focused_surface
++				== wlr_constraint->surface) {
+ 		constrain_cursor(server, wlr_constraint);
+ 	}
+ }
+@@ -776,9 +782,10 @@
+ }
+ 
+ static void
+-apply_constraint(struct seat *seat, struct wlr_pointer *pointer, double *x, double *y)
++apply_constraint(struct seat *seat, struct wlr_pointer *pointer, double *x, double *y,
++		bool held, double ox, double oy)
+ {
+-	if (!seat->server->active_view) {
++	if (!held && !seat->server->active_view) {
+ 		return;
+ 	}
+ 	if (!seat->current_constraint || pointer->base.type != WLR_INPUT_DEVICE_POINTER) {
+@@ -789,8 +796,18 @@
+ 	double sx = seat->cursor->x;
+ 	double sy = seat->cursor->y;
+ 
+-	sx -= seat->server->active_view->current.x;
+-	sy -= seat->server->active_view->current.y;
++	/*
++	 * Kiwi OS: confine in the coordinates of the constrained surface itself
++	 * (the window's position is not the surface's position when the window
++	 * has a border or a drop shadow, or is an unmanaged X11 window).
++	 */
++	if (held) {
++		sx -= ox;
++		sy -= oy;
++	} else {
++		sx -= seat->server->active_view->current.x;
++		sy -= seat->server->active_view->current.y;
++	}
+ 
+ 	double sx_confined, sy_confined;
+ 	if (!wlr_region_confine(&seat->current_constraint->region, sx, sy,
+@@ -817,7 +834,27 @@
+ 	if (cursor_locked(seat, pointer)) {
+ 		return;
+ 	}
+-	apply_constraint(seat, pointer, &dx, &dy);
++	/*
++	 * Kiwi OS: while a game confines the pointer to its window, the pointer
++	 * stays on that window, even where a panel (the Dock) is above it.
++	 */
++	struct wlr_pointer_constraint_v1 *constraint = seat->current_constraint;
++	bool held = constraint && pointer->base.type == WLR_INPUT_DEVICE_POINTER
++		&& seat->server->input_mode == LAB_INPUT_STATE_PASSTHROUGH
++		&& !seat->drag.active
++		&& seat->seat->pointer_state.focused_surface == constraint->surface;
++	double ox = 0, oy = 0;
++	if (held) {
++		ox = seat->cursor->x - seat->seat->pointer_state.sx;
++		oy = seat->cursor->y - seat->seat->pointer_state.sy;
++	}
++	apply_constraint(seat, pointer, &dx, &dy, held, ox, oy);
++	if (held) {
++		wlr_cursor_move(seat->cursor, &pointer->base, dx, dy);
++		wlr_seat_pointer_notify_motion(seat->seat, time_msec,
++			seat->cursor->x - ox, seat->cursor->y - oy);
++		return;
++	}
+ 
+ 	/*
+ 	 * The cursor doesn't move unless we tell it to. The cursor
+@@ -882,10 +919,28 @@
+ 	double dx = lx - seat->cursor->x;
+ 	double dy = ly - seat->cursor->y;
+ 
++	/*
++	 * Kiwi OS: while the pointer is locked (a game turning its camera) the
++	 * cursor does not move, so the movement must be measured from the
++	 * previous position of the device, not from the cursor. Otherwise every
++	 * small move of a tablet-like mouse (virtual machines, some drawing
++	 * tablets) is seen as a big one and the camera keeps spinning.
++	 */
++	static double last_lx, last_ly;
++	static bool have_last;
++	double rdx = dx, rdy = dy;
++	if (have_last && cursor_locked(seat, event->pointer)) {
++		rdx = lx - last_lx;
++		rdy = ly - last_ly;
++	}
++	last_lx = lx;
++	last_ly = ly;
++	have_last = true;
++
+ 	wlr_relative_pointer_manager_v1_send_relative_motion(
+ 		seat->server->relative_pointer_manager,
+ 		seat->seat, (uint64_t)event->time_msec * 1000,
+-		dx, dy, dx, dy);
++		rdx, rdy, rdx, rdy);
+ 
+ 	preprocess_cursor_motion(seat, event->pointer,
+ 		event->time_msec, dx, dy);
+diff -ruN a/src/layers.c b/src/layers.c
+--- a/src/layers.c	2025-02-21 20:23:11.000000000 +0000
++++ b/src/layers.c	2026-12-05 11:33:00.000000000 +0000
+@@ -330,6 +330,12 @@
+ 	if (seat->focused_layer == layer_surface) {
+ 		try_to_focus_next_layer_or_toplevel(layer->server);
+ 	}
++	/*
++	 * Kiwi OS: the surface under the cursor changed (a full-screen panel
++	 * closed). Without this, a client that destroys its layer surface leaves
++	 * the pointer without focus until it moves, and the next click is lost.
++	 */
++	cursor_update_focus(layer->server);
+ }
+ 
+ static void
+diff -ruN a/src/meson.build b/src/meson.build
 --- a/src/meson.build	2025-02-21 20:23:11.000000000 +0000
-+++ b/src/meson.build	2026-12-05 00:31:16.431708219 +0000
++++ b/src/meson.build	2026-12-05 00:31:29.000000000 +0000
 @@ -1,5 +1,6 @@
  labwc_sources = files(
    'action.c',
@@ -8,9 +135,9 @@ diff -ruN -x animation.c -x animation.h a/src/meson.build b/src/meson.build
    'buffer.c',
    'debug.c',
    'desktop.c',
-diff -ruN -x animation.c -x animation.h a/src/view-impl-common.c b/src/view-impl-common.c
+diff -ruN a/src/view-impl-common.c b/src/view-impl-common.c
 --- a/src/view-impl-common.c	2025-02-21 20:23:11.000000000 +0000
-+++ b/src/view-impl-common.c	2026-12-05 00:31:16.433549091 +0000
++++ b/src/view-impl-common.c	2026-12-05 00:31:29.000000000 +0000
 @@ -5,6 +5,7 @@
  #include "common/list.h"
  #include "foreign-toplevel.h"
@@ -28,9 +155,9 @@ diff -ruN -x animation.c -x animation.h a/src/view-impl-common.c b/src/view-impl
  }
  
  void
-diff -ruN -x animation.c -x animation.h a/src/xdg.c b/src/xdg.c
+diff -ruN a/src/xdg.c b/src/xdg.c
 --- a/src/xdg.c	2025-02-21 20:23:11.000000000 +0000
-+++ b/src/xdg.c	2026-12-05 00:31:16.433881922 +0000
++++ b/src/xdg.c	2026-12-05 00:31:29.000000000 +0000
 @@ -11,6 +11,7 @@
  #include "menu/menu.h"
  #include "node.h"
@@ -47,9 +174,9 @@ diff -ruN -x animation.c -x animation.h a/src/xdg.c b/src/xdg.c
  		wlr_scene_node_set_enabled(&view->scene_tree->node, false);
  		view_impl_unmap(view);
  	}
-diff -ruN -x animation.c -x animation.h a/src/xwayland.c b/src/xwayland.c
+diff -ruN a/src/xwayland.c b/src/xwayland.c
 --- a/src/xwayland.c	2025-02-21 20:23:11.000000000 +0000
-+++ b/src/xwayland.c	2026-12-05 00:31:16.434158678 +0000
++++ b/src/xwayland.c	2026-12-05 00:31:29.000000000 +0000
 @@ -12,6 +12,7 @@
  #include "labwc.h"
  #include "node.h"

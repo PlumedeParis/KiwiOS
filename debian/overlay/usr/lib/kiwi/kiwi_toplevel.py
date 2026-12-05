@@ -174,6 +174,12 @@ class Toplevels:
     def close(self, w):
         self._send(w.id, 5)
 
+    def set_fullscreen(self, w, on):
+        if on:
+            self._send(w.id, 8, struct.pack("<I", 0))         # set_fullscreen(output: none)
+        else:
+            self._send(w.id, 9)                               # unset_fullscreen
+
     def active_window(self):
         for w in self.windows.values():
             if w.active:

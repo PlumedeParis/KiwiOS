@@ -85,7 +85,10 @@ your password.
 - **Control Center** (switch icon, or Windows+A): network, Do Not Disturb,
   Dark/Light, screenshot, volume, lock, appearance and settings.
 - **Windows** have three coloured buttons at the top left: red closes, yellow
-  minimises (bring it back from the Dock), green maximises.
+  minimises (bring it back from the Dock), green makes the window full
+  screen (or press F11; press F11 again to come back). In full screen, touch
+  the bottom of the screen to show the Dock. Double-click the title bar to
+  make a window as big as possible without full screen.
 - **Firefox**: searches with DuckDuckGo, blocks ads and trackers, and has
   Private windows. Log in to your accounts as usual.
 - **Kiwi Store** (shopping bag icon): click **Install** to add an app,

@@ -568,6 +568,16 @@ def panel():
     close.connect("clicked", lambda *_a: Gtk.main_quit())
     win.connect("key-press-event", lambda _w, e: Gtk.main_quit() if e.keyval == Gdk.KEY_Escape else None)
     win.connect("destroy", lambda *_a: Gtk.main_quit())
+
+    # a click on another window closes the panel (not while the location list is open)
+    def on_focus_out(*_a):
+        def check():
+            if not win.is_active() and not combo.props.popup_shown:
+                Gtk.main_quit()
+            return False
+        GLib.timeout_add(200, check)
+        return False
+    win.connect("focus-out-event", on_focus_out)
     GLib.unix_signal_add(GLib.PRIORITY_DEFAULT, signal.SIGUSR1, lambda: Gtk.main_quit() or False)
     poll()
     GLib.timeout_add_seconds(2, poll)

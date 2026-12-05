@@ -26,7 +26,7 @@ NBSP = " "   # narrow no-break space, used before ':' ';' '?' '!' in French
 # --------------------------------------------------------------------------
 _FR = {
     # common
-    "Open": "Ouvrir", "Save": "Enregistrer", "Save As…": "Enregistrer sous…",
+    "Open": "Ouvrir", "Save": "Enregistrer", "Save As…": "Enregistrer sous…", "Full Screen": "Plein écran",
     "Cancel": "Annuler", "Close": "Fermer", "Apply": "Appliquer", "Back": "Retour",
     "Next": "Suivant", "Done": "Terminé", "Skip": "Passer", "Retry": "Réessayer",
     "Delete": "Supprimer", "Rename": "Renommer", "New Folder": "Nouveau dossier",
@@ -196,6 +196,8 @@ def run_app(window_cls, application_id, css=None):
         def _show(self, files):
             win = window_cls(self, files)
             win.show_all()
+            if edition() != "lite":
+                fullscreen_button(win)
             if hasattr(win, "after_show"):
                 win.after_show()
 
@@ -206,6 +208,105 @@ def run_app(window_cls, application_id, css=None):
             self._show([f.get_path() for f in files if f.get_path()])
 
     return _App().run(sys.argv)
+
+
+def fullscreen_button(win):
+    """Kiwi OS 2: the green title button makes the window full screen (like F11),
+    the same as for the other apps' windows. Double-click on the title bar still
+    makes the window as big as possible."""
+    hb = win.get_titlebar()
+    if not isinstance(hb, Gtk.HeaderBar) or not hb.get_show_close_button():
+        return
+    layout = hb.get_decoration_layout() or Gtk.Settings.get_default().props.gtk_decoration_layout or ""
+    left, _sep, right = layout.partition(":")
+    if "maximize" not in left.split(","):
+        return
+    keep = [b for b in left.split(",") if b and b != "maximize"]
+    hb.set_decoration_layout(",".join(keep) + ":" + right)
+    btn = Gtk.Button.new_from_icon_name("window-maximize-symbolic", Gtk.IconSize.MENU)
+    btn.set_can_focus(False)
+    btn.set_valign(Gtk.Align.CENTER)
+    btn.set_tooltip_text(_("Full Screen"))
+    for c in ("titlebutton", "maximize"):
+        btn.get_style_context().add_class(c)
+
+    def toggle(_b):
+        state = win.get_window().get_state() if win.get_window() else 0
+        if state & Gdk.WindowState.FULLSCREEN:
+            win.unfullscreen()
+        else:
+            win.fullscreen()
+    btn.connect("clicked", toggle)
+    hb.pack_start(btn)
+    hb.child_set_property(btn, "position", 0)
+    btn.show()
+    win.connect("window-state-event", _fullscreen_changed, hb)
+
+
+def _fullscreen_changed(win, event, hb):
+    """In full screen GTK hides the title bar, with the app's buttons in it. Put it
+    in a bar that slides down while the pointer is at the top of the screen."""
+    if not event.changed_mask & Gdk.WindowState.FULLSCREEN:
+        return False
+    full = bool(event.new_window_state & Gdk.WindowState.FULLSCREEN)
+    st = getattr(win, "_kiwi_fs", None)
+    if full and st is None:
+        content = win.get_child()
+        if content is None:
+            return False
+        # (a placeholder, not None: removing the title bar would recreate the window)
+        win.set_titlebar(Gtk.Box())
+        win.remove(content)
+        overlay = Gtk.Overlay()
+        overlay.add(content)
+        rev = Gtk.Revealer(transition_type=Gtk.RevealerTransitionType.SLIDE_DOWN,
+                           transition_duration=180, valign=Gtk.Align.START)
+        rev.add(hb)
+        edge = Gtk.EventBox(valign=Gtk.Align.START, height_request=3)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, valign=Gtk.Align.START)
+        box.add(edge)
+        box.add(rev)
+        ebox = Gtk.EventBox(valign=Gtk.Align.START)
+        ebox.add(box)
+        ebox.add_events(Gdk.EventMask.ENTER_NOTIFY_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK)
+        timer = [0]
+
+        def show(*_a):
+            if timer[0]:
+                GLib.source_remove(timer[0])
+                timer[0] = 0
+            rev.set_reveal_child(True)
+            return False
+
+        def hide_soon(_w, ev):
+            if ev.detail == Gdk.NotifyType.INFERIOR:
+                return False
+
+            def hide():
+                timer[0] = 0
+                rev.set_reveal_child(False)
+                return False
+            if timer[0]:
+                GLib.source_remove(timer[0])
+            timer[0] = GLib.timeout_add(600, hide)
+            return False
+        ebox.connect("enter-notify-event", show)
+        ebox.connect("leave-notify-event", hide_soon)
+        overlay.add_overlay(ebox)
+        win.add(overlay)
+        overlay.show_all()
+        hb.show()
+        win._kiwi_fs = (overlay, content, rev, box)
+    elif not full and st is not None:
+        overlay, content, rev, box = st
+        win._kiwi_fs = None
+        rev.remove(hb)
+        overlay.remove(content)
+        win.remove(overlay)
+        win.add(content)
+        win.set_titlebar(hb)
+        hb.show()
+    return False
 
 
 def spawn(*argv, cwd=None):
