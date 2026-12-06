@@ -4,6 +4,14 @@ All notable changes to Kiwi OS are listed here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [2.10.1] - 2026-12-06
+
+### Fixed
+- **The Control Center did not appear** when opened from the top bar in
+  2.10.0. Its fade-in started fully see-through, and the window manager does
+  not redraw a window that shows nothing, so it stayed invisible. The fade
+  now starts at 5 % and finishes normally.
+
 ## [2.10.0] - 2026-12-05
 
 Polish: a Notification Center, smoother details everywhere, and fixes.

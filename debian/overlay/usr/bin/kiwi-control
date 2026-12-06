@@ -623,8 +623,6 @@ CSS_LIGHT = """
 """
 CSS_COMMON = """
 window.kiwi-scrim { background-color: transparent; }
-.kiwi-panel-host { opacity: 0; transition: opacity 180ms ease-out; }
-.kiwi-panel-host.shown { opacity: 1; }
 .kiwi-card { padding: 10px 12px; }
 .kiwi-card .kiwi-toggle { background: none; border: none; box-shadow: none; padding: 4px 0; }
 .kiwi-toggle, .kiwi-square, .kiwi-mini, .kiwi-item { background-image: none; box-shadow: none; }
@@ -648,6 +646,25 @@ scale slider { min-width: 22px; min-height: 22px; margin: 0; }
 """
 
 
+def fade_in(widget, ms=180):
+    """Fade the panel in. Skipped when animations are turned off (Reduce motion).
+    It starts at 5 %, not 0: labwc stops sending frame callbacks to a surface that
+    draws nothing, so a fade from 0 never got past its first frame."""
+    if not Gtk.Settings.get_default().get_property("gtk-enable-animations"):
+        return
+    widget.set_opacity(0.05)
+    start = []
+
+    def tick(w, clock):
+        now = clock.get_frame_time()
+        if not start:
+            start.append(now)
+        t = min(1.0, (now - start[0]) / (ms * 1000))
+        w.set_opacity(0.05 + 0.95 * (1 - (1 - t) ** 3))  # ease-out
+        return t < 1.0
+    widget.add_tick_callback(tick)
+
+
 def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else "control"
     # running again closes the open panel (and opens the other one if asked)
@@ -667,8 +684,7 @@ def main():
     add_css(CSS_COMMON + (CSS_LIGHT if style() == "light" else CSS_DARK))
     win = Panel(mode)
     win.show_all()
-    # slide in (CSS transition; GTK skips it when animations are turned off)
-    GLib.timeout_add(16, lambda: win.host.get_style_context().add_class("shown") or False)
+    fade_in(win.host)
     try:
         Gtk.main()
     finally:
